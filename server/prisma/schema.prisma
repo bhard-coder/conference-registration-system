@@ -1,0 +1,166 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ORGANIZER
+  STAFF
+}
+
+enum RegistrationStatus {
+  RESERVED
+  CONFIRMED
+  CHECKED_IN
+  CANCELLED
+  EXPIRED
+}
+
+enum HistoryEntryType {
+  CREATED
+  STATUS_CHANGE
+  NOTE
+}
+
+enum ActorType {
+  USER
+  SYSTEM
+}
+
+enum CapacityAlertState {
+  NONE
+  ACTIVE
+  DISMISSED
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         UserRole
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(6)
+
+  staffAssignments     SessionStaffAssignment[] @relation("StaffAssignee")
+  grantedAssignments   SessionStaffAssignment[] @relation("StaffAssigner")
+  createdRegistrations Registration[]           @relation("RegistrationCreator")
+  historyEntries       RegistrationHistory[]    @relation("HistoryActor")
+  dismissedAlerts      SessionCapacityAlert[]   @relation("AlertDismisser")
+}
+
+model Event {
+  id          String    @id @default(uuid()) @db.Uuid
+  name        String
+  description String    @db.Text
+  timezone    String
+  startDate   DateTime  @db.Date
+  endDate     DateTime  @db.Date
+  venue       String
+  isArchived  Boolean   @default(false)
+  archivedAt  DateTime? @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+
+  sessions Session[]
+
+  @@index([isArchived])
+}
+
+model Session {
+  id              String   @id @default(uuid()) @db.Uuid
+  eventId         String   @db.Uuid
+  title           String
+  startTime       DateTime @db.Timestamptz(6)
+  durationMinutes Int
+  location        String
+  capacity        Int
+  createdAt       DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(6)
+
+  event            Event                    @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  staffAssignments SessionStaffAssignment[]
+  registrations    Registration[]
+  capacityAlert    SessionCapacityAlert?
+
+  @@index([eventId])
+  @@index([startTime])
+}
+
+model SessionStaffAssignment {
+  id           String   @id @default(uuid()) @db.Uuid
+  sessionId    String   @db.Uuid
+  userId       String   @db.Uuid
+  assignedById String   @db.Uuid
+  assignedAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  session    Session @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  user       User    @relation("StaffAssignee", fields: [userId], references: [id], onDelete: Restrict)
+  assignedBy User    @relation("StaffAssigner", fields: [assignedById], references: [id], onDelete: Restrict)
+
+  @@unique([sessionId, userId])
+  @@index([userId])
+}
+
+model Registration {
+  id            String             @id @default(uuid()) @db.Uuid
+  sessionId     String             @db.Uuid
+  attendeeName  String
+  attendeeEmail String
+  status        RegistrationStatus @default(RESERVED)
+  reservedAt    DateTime           @default(now()) @db.Timestamptz(6)
+  expiresAt     DateTime           @db.Timestamptz(6)
+  confirmedAt   DateTime?          @db.Timestamptz(6)
+  checkedInAt   DateTime?          @db.Timestamptz(6)
+  cancelledAt   DateTime?          @db.Timestamptz(6)
+  expiredAt     DateTime?          @db.Timestamptz(6)
+  createdById   String?            @db.Uuid
+  createdAt     DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime           @updatedAt @db.Timestamptz(6)
+
+  session   Session               @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  createdBy User?                 @relation("RegistrationCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  history   RegistrationHistory[]
+
+  @@index([sessionId, status])
+  @@index([status, expiresAt])
+  @@index([reservedAt])
+  @@index([checkedInAt])
+  @@index([expiredAt])
+}
+
+model RegistrationHistory {
+  id             String              @id @default(uuid()) @db.Uuid
+  registrationId String              @db.Uuid
+  entryType      HistoryEntryType
+  fromStatus     RegistrationStatus?
+  toStatus       RegistrationStatus?
+  note           String?             @db.Text
+  actorId        String?             @db.Uuid
+  actorType      ActorType
+  createdAt      DateTime            @default(now()) @db.Timestamptz(6)
+
+  registration Registration @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  actor        User?        @relation("HistoryActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([registrationId, createdAt])
+}
+
+model SessionCapacityAlert {
+  sessionId     String             @id @db.Uuid
+  state         CapacityAlertState @default(NONE)
+  triggeredAt   DateTime?          @db.Timestamptz(6)
+  dismissedAt   DateTime?          @db.Timestamptz(6)
+  dismissedById String?            @db.Uuid
+  updatedAt     DateTime           @updatedAt @db.Timestamptz(6)
+
+  session     Session @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  dismissedBy User?   @relation("AlertDismisser", fields: [dismissedById], references: [id], onDelete: Restrict)
+
+  @@index([state])
+}
