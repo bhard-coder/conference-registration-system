@@ -3,8 +3,10 @@ import {
   HistoryEntryType,
   RegistrationStatus,
 } from '@prisma/client';
+import { getEnv } from '../config/env.js';
 import { getPrisma, type AppPrismaClient } from '../lib/prisma.js';
 import { recalculateSessionAlert } from './alertHelper.js';
+import { promoteWaitlistInTransaction } from './waitlistHelper.js';
 
 export interface ExpirySweepResult {
   expiredCount: number;
@@ -13,7 +15,8 @@ export interface ExpirySweepResult {
 
 export async function expireStaleReservations(
   prisma: AppPrismaClient = getPrisma(),
-  now: Date = new Date()
+  now: Date = new Date(),
+  defaultHoldMinutes: number = getEnv().RESERVATION_HOLD_MINUTES
 ): Promise<ExpirySweepResult> {
   let expiredCount = 0;
   const affectedSet = new Set<string>();
@@ -38,9 +41,13 @@ export async function expireStaleReservations(
       const countForSession = await prisma.$transaction(async (tx) => {
         // Strict global lock order: Session -> Registration -> SessionCapacityAlert
         const lockedSession = await tx.$queryRaw<
-          Array<{ id: string; capacity: number }>
+          Array<{
+            id: string;
+            capacity: number;
+            reservationHoldMinutes: number | null;
+          }>
         >`
-          SELECT id, capacity
+          SELECT id, capacity, "reservationHoldMinutes"
           FROM "Session"
           WHERE id = ${sessionId}::uuid
           FOR UPDATE
@@ -85,6 +92,16 @@ export async function expireStaleReservations(
             actorId: null,
             actorType: ActorType.SYSTEM,
           })),
+        });
+
+        await promoteWaitlistInTransaction(tx, {
+          sessionId,
+          capacity: session.capacity,
+          reservationHoldMinutes: session.reservationHoldMinutes,
+          defaultHoldMinutes,
+          actorId: null,
+          actorType: ActorType.SYSTEM,
+          now,
         });
 
         await recalculateSessionAlert(tx, sessionId, session.capacity);

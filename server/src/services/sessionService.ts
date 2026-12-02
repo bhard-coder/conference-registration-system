@@ -1,4 +1,10 @@
-import { CapacityAlertState, Prisma, UserRole } from '@prisma/client';
+import {
+  ActorType,
+  CapacityAlertState,
+  Prisma,
+  UserRole,
+  WaitlistStatus,
+} from '@prisma/client';
 import { getEnv } from '../config/env.js';
 import {
   assertSessionWithinEventDates,
@@ -8,6 +14,7 @@ import { getPrisma, type AppPrismaClient } from '../lib/prisma.js';
 import { SAFE_USER_SELECT, type SafeUser } from '../types/auth.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../utils/errors.js';
 import { ACTIVE_REGISTRATION_STATUSES, recalculateSessionAlert } from './alertHelper.js';
+import { promoteWaitlistInTransaction } from './waitlistHelper.js';
 
 export interface CreateSessionInput {
   title: string;
@@ -65,18 +72,31 @@ export function createSessionService(
     }
 
     const sessionIds = sessions.map((s) => s.id);
-    const counts =
+    const [counts, waitlistCounts] =
       sessionIds.length > 0
-        ? await prisma.registration.groupBy({
-            by: ['sessionId'],
-            where: {
-              sessionId: { in: sessionIds },
-              status: { in: ACTIVE_REGISTRATION_STATUSES },
-            },
-            _count: { _all: true },
-          })
-        : [];
+        ? await Promise.all([
+            prisma.registration.groupBy({
+              by: ['sessionId'],
+              where: {
+                sessionId: { in: sessionIds },
+                status: { in: ACTIVE_REGISTRATION_STATUSES },
+              },
+              _count: { _all: true },
+            }),
+            prisma.sessionWaitlistEntry.groupBy({
+              by: ['sessionId'],
+              where: {
+                sessionId: { in: sessionIds },
+                status: WaitlistStatus.WAITING,
+              },
+              _count: { _all: true },
+            }),
+          ])
+        : [[], []];
     const countMap = new Map(counts.map((c) => [c.sessionId, c._count._all]));
+    const waitlistMap = new Map(
+      waitlistCounts.map((c) => [c.sessionId, c._count._all])
+    );
 
     return sessions.map((session) => {
       const occupiedSeats = countMap.get(session.id) ?? 0;
@@ -93,6 +113,7 @@ export function createSessionService(
           session.reservationHoldMinutes ?? defaultHoldMinutes,
         occupiedSeats,
         remainingSeats: Math.max(0, session.capacity - occupiedSeats),
+        waitlistCount: waitlistMap.get(session.id) ?? 0,
         capacityAlert: session.capacityAlert,
         createdAt: session.createdAt,
         updatedAt: session.updatedAt,
@@ -128,12 +149,20 @@ export function createSessionService(
       }
     }
 
-    const occupiedSeats = await prisma.registration.count({
-      where: {
-        sessionId,
-        status: { in: ACTIVE_REGISTRATION_STATUSES },
-      },
-    });
+    const [occupiedSeats, waitlistCount] = await Promise.all([
+      prisma.registration.count({
+        where: {
+          sessionId,
+          status: { in: ACTIVE_REGISTRATION_STATUSES },
+        },
+      }),
+      prisma.sessionWaitlistEntry.count({
+        where: {
+          sessionId,
+          status: WaitlistStatus.WAITING,
+        },
+      }),
+    ]);
 
     return {
       id: session.id,
@@ -148,6 +177,7 @@ export function createSessionService(
         session.reservationHoldMinutes ?? defaultHoldMinutes,
       occupiedSeats,
       remainingSeats: Math.max(0, session.capacity - occupiedSeats),
+      waitlistCount,
       capacityAlert: session.capacityAlert,
       event: {
         id: session.event.id,
@@ -203,6 +233,7 @@ export function createSessionService(
           session.reservationHoldMinutes ?? defaultHoldMinutes,
         occupiedSeats: 0,
         remainingSeats: session.capacity,
+        waitlistCount: 0,
         capacityAlert,
       };
     });
@@ -272,6 +303,31 @@ export function createSessionService(
         },
       });
 
+      if (nextCapacity > occupiedSeats) {
+        await promoteWaitlistInTransaction(tx, {
+          sessionId,
+          capacity: nextCapacity,
+          reservationHoldMinutes: updated.reservationHoldMinutes,
+          defaultHoldMinutes,
+          actorId: null,
+          actorType: ActorType.SYSTEM,
+        });
+      }
+
+      const finalOccupiedSeats = await tx.registration.count({
+        where: {
+          sessionId,
+          status: { in: ACTIVE_REGISTRATION_STATUSES },
+        },
+      });
+
+      const waitlistCount = await tx.sessionWaitlistEntry.count({
+        where: {
+          sessionId,
+          status: WaitlistStatus.WAITING,
+        },
+      });
+
       await recalculateSessionAlert(tx, sessionId, nextCapacity);
 
       const capacityAlert = await tx.sessionCapacityAlert.findUnique({
@@ -283,8 +339,9 @@ export function createSessionService(
         ...updated,
         effectiveReservationHoldMinutes:
           updated.reservationHoldMinutes ?? defaultHoldMinutes,
-        occupiedSeats,
-        remainingSeats: Math.max(0, nextCapacity - occupiedSeats),
+        occupiedSeats: finalOccupiedSeats,
+        remainingSeats: Math.max(0, nextCapacity - finalOccupiedSeats),
+        waitlistCount,
         capacityAlert,
       };
     });
@@ -310,6 +367,7 @@ export function createSessionService(
         );
       }
 
+      await tx.sessionWaitlistEntry.deleteMany({ where: { sessionId } });
       await tx.sessionStaffAssignment.deleteMany({ where: { sessionId } });
       await tx.sessionCapacityAlert.deleteMany({ where: { sessionId } });
       await tx.session.delete({ where: { id: sessionId } });
@@ -351,18 +409,31 @@ export function createSessionService(
     });
 
     const sessionIds = sessions.map((s) => s.id);
-    const counts =
+    const [counts, waitlistCounts] =
       sessionIds.length > 0
-        ? await prisma.registration.groupBy({
-            by: ['sessionId'],
-            where: {
-              sessionId: { in: sessionIds },
-              status: { in: ACTIVE_REGISTRATION_STATUSES },
-            },
-            _count: { _all: true },
-          })
-        : [];
+        ? await Promise.all([
+            prisma.registration.groupBy({
+              by: ['sessionId'],
+              where: {
+                sessionId: { in: sessionIds },
+                status: { in: ACTIVE_REGISTRATION_STATUSES },
+              },
+              _count: { _all: true },
+            }),
+            prisma.sessionWaitlistEntry.groupBy({
+              by: ['sessionId'],
+              where: {
+                sessionId: { in: sessionIds },
+                status: WaitlistStatus.WAITING,
+              },
+              _count: { _all: true },
+            }),
+          ])
+        : [[], []];
     const countMap = new Map(counts.map((c) => [c.sessionId, c._count._all]));
+    const waitlistMap = new Map(
+      waitlistCounts.map((c) => [c.sessionId, c._count._all])
+    );
 
     return sessions.map((session) => {
       const occupiedSeats = countMap.get(session.id) ?? 0;
@@ -379,6 +450,7 @@ export function createSessionService(
           session.reservationHoldMinutes ?? defaultHoldMinutes,
         occupiedSeats,
         remainingSeats: Math.max(0, session.capacity - occupiedSeats),
+        waitlistCount: waitlistMap.get(session.id) ?? 0,
         capacityAlert: session.capacityAlert,
         event: {
           ...session.event,

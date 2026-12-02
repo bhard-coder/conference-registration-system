@@ -12,6 +12,7 @@ import { createHealthRouter } from './routes/health.js';
 import { createRegistrationsRouter } from './routes/registrations.js';
 import { createSessionsRouter } from './routes/sessions.js';
 import { createUsersRouter } from './routes/users.js';
+import { createWaitlistRouter } from './routes/waitlist.js';
 import { NotFoundError } from './utils/errors.js';
 
 export interface CreateAppOptions {
@@ -34,6 +35,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api/events', createEventsRouter(prisma, env));
   app.use('/api/sessions', createSessionsRouter(prisma, env));
   app.use('/api/registrations', createRegistrationsRouter(prisma, env));
+  app.use('/api/waitlist', createWaitlistRouter(prisma, env));
   app.use('/api/alerts', createAlertsRouter(prisma, env));
   app.use('/api/dashboard', createDashboardRouter(prisma, env));
 

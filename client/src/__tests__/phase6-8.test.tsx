@@ -208,12 +208,16 @@ describe('Phases 6-8 UI — Users, Alerts, CSV Import & Dashboard', () => {
     expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument();
   });
 
-  it('renders CsvImportPanel upload controls', () => {
+  it('renders CsvImportPanel upload controls, ticket guidance, and sample download', () => {
     render(<CsvImportPanel sessionId="sess-1" />);
     expect(screen.getByLabelText('Select CSV file')).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Upload & Import CSV' })
     ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Download Sample CSV' })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Blank ticket cells default to Rs\. 100/i)).toBeInTheDocument();
   });
 
   it('renders DashboardPage KPI cards', async () => {

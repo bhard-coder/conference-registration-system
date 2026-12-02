@@ -440,6 +440,21 @@ describe('Phase 5 DB Integration — Staff Assignment & Advanced Registration Li
     expect(staffSearchRes.body.pagination.totalItems).toBe(1);
     expect(staffSearchRes.body.items[0].attendeeName).toBe('Liam Baker');
 
+    // Dedicated attendee email filter matches email only (Liam Baker, not Emma Searchtag)
+    const emailFilterRes = await request(app)
+      .get('/api/registrations?email=SEARCHTAG')
+      .set('Authorization', `Bearer ${orgToken}`);
+    expect(emailFilterRes.status).toBe(200);
+    expect(emailFilterRes.body.pagination.totalItems).toBe(1);
+    expect(emailFilterRes.body.items[0].attendeeName).toBe('Liam Baker');
+
+    // StaffA email filter respects session assignment isolation
+    const staffEmailUnassigned = await request(app)
+      .get('/api/registrations?email=emma')
+      .set('Authorization', `Bearer ${staffAToken}`);
+    expect(staffEmailUnassigned.status).toBe(200);
+    expect(staffEmailUnassigned.body.pagination.totalItems).toBe(0);
+
     // 3. Filter by Event, Session, and Status
     const byEvent = await request(app)
       .get(`/api/registrations?eventId=${event1Id}`)

@@ -1,4 +1,4 @@
-import { UserRole } from '@prisma/client';
+import { UserRole, WaitlistStatus } from '@prisma/client';
 import { getEnv } from '../config/env.js';
 import {
   assertSessionWithinEventDates,
@@ -178,19 +178,32 @@ export function createEventService(
     }
 
     const sessionIds = event.sessions.map((s) => s.id);
-    const counts =
+    const [counts, waitlistCounts] =
       sessionIds.length > 0
-        ? await prisma.registration.groupBy({
-            by: ['sessionId'],
-            where: {
-              sessionId: { in: sessionIds },
-              status: { in: ACTIVE_REGISTRATION_STATUSES },
-            },
-            _count: { _all: true },
-          })
-        : [];
+        ? await Promise.all([
+            prisma.registration.groupBy({
+              by: ['sessionId'],
+              where: {
+                sessionId: { in: sessionIds },
+                status: { in: ACTIVE_REGISTRATION_STATUSES },
+              },
+              _count: { _all: true },
+            }),
+            prisma.sessionWaitlistEntry.groupBy({
+              by: ['sessionId'],
+              where: {
+                sessionId: { in: sessionIds },
+                status: WaitlistStatus.WAITING,
+              },
+              _count: { _all: true },
+            }),
+          ])
+        : [[], []];
 
     const countMap = new Map(counts.map((c) => [c.sessionId, c._count._all]));
+    const waitlistMap = new Map(
+      waitlistCounts.map((c) => [c.sessionId, c._count._all])
+    );
 
     return {
       ...serializeEvent(event),
@@ -209,6 +222,7 @@ export function createEventService(
             session.reservationHoldMinutes ?? defaultHoldMinutes,
           occupiedSeats,
           remainingSeats: Math.max(0, session.capacity - occupiedSeats),
+          waitlistCount: waitlistMap.get(session.id) ?? 0,
           capacityAlert: session.capacityAlert,
           createdAt: session.createdAt,
           updatedAt: session.updatedAt,

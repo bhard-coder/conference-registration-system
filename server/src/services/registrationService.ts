@@ -3,24 +3,29 @@ import {
   HistoryEntryType,
   Prisma,
   RegistrationStatus,
+  TicketTier,
   UserRole,
 } from '@prisma/client';
 import { getEnv } from '../config/env.js';
 import { assertValidTransition } from '../domain/registrationStateMachine.js';
+import { getTicketPriceInr } from '../domain/tickets.js';
 import { getPrisma, type AppPrismaClient } from '../lib/prisma.js';
 import { SAFE_USER_SELECT, type SafeUser } from '../types/auth.js';
 import { normalizeEmail } from '../utils/email.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../utils/errors.js';
 import { ACTIVE_REGISTRATION_STATUSES, recalculateSessionAlert } from './alertHelper.js';
+import { promoteWaitlistInTransaction } from './waitlistHelper.js';
 
 export interface CreateRegistrationInput {
   attendeeName: string;
   attendeeEmail: string;
+  ticketTier?: TicketTier;
   note?: string;
 }
 
 export interface ListRegistrationsQuery {
   search?: string;
+  email?: string;
   eventId?: string;
   sessionId?: string;
   status?: RegistrationStatus[];
@@ -112,6 +117,8 @@ export function createRegistrationService(
       const now = new Date();
       const effectiveHoldMinutes = session.reservationHoldMinutes ?? holdMinutes;
       const expiresAt = new Date(now.getTime() + effectiveHoldMinutes * 60_000);
+      const ticketTier = input.ticketTier ?? TicketTier.SESSION_ONLY;
+      const ticketPriceInr = getTicketPriceInr(ticketTier);
 
       let registration;
       try {
@@ -120,6 +127,8 @@ export function createRegistrationService(
             sessionId,
             attendeeName,
             attendeeEmail,
+            ticketTier,
+            ticketPriceInr,
             status: RegistrationStatus.RESERVED,
             reservedAt: now,
             expiresAt,
@@ -176,9 +185,14 @@ export function createRegistrationService(
     return prisma.$transaction(async (tx) => {
       // Lock Session first (strict global lock order: Session -> Registration -> SessionCapacityAlert)
       const lockedSessions = await tx.$queryRaw<
-        Array<{ id: string; capacity: number; isArchived: boolean }>
+        Array<{
+          id: string;
+          capacity: number;
+          reservationHoldMinutes: number | null;
+          isArchived: boolean;
+        }>
       >`
-        SELECT s.id, s.capacity, e."isArchived"
+        SELECT s.id, s.capacity, s."reservationHoldMinutes", e."isArchived"
         FROM "Session" s
         JOIN "Event" e ON e.id = s."eventId"
         WHERE s.id = ${lookup.sessionId}::uuid
@@ -271,6 +285,18 @@ export function createRegistrationService(
         },
       });
 
+      if (targetStatus === RegistrationStatus.CANCELLED) {
+        await promoteWaitlistInTransaction(tx, {
+          sessionId: session.id,
+          capacity: session.capacity,
+          reservationHoldMinutes: session.reservationHoldMinutes,
+          defaultHoldMinutes: holdMinutes,
+          actorId: viewer.id,
+          actorType: ActorType.USER,
+          now,
+        });
+      }
+
       await recalculateSessionAlert(tx, session.id, session.capacity);
 
       return updated;
@@ -288,6 +314,7 @@ export function createRegistrationService(
     const isStaff = viewer.role === UserRole.STAFF;
     const includeArchived = !isStaff && query.includeArchived === true;
     const search = query.search?.trim();
+    const email = query.email?.trim();
 
     const sessionFilter: Prisma.SessionWhereInput = {
       ...(query.eventId ? { eventId: query.eventId } : {}),
@@ -301,6 +328,9 @@ export function createRegistrationService(
       ...(query.sessionId ? { sessionId: query.sessionId } : {}),
       ...(query.status && query.status.length > 0
         ? { status: { in: query.status } }
+        : {}),
+      ...(email
+        ? { attendeeEmail: { contains: email, mode: 'insensitive' } }
         : {}),
       ...(search
         ? {
@@ -442,11 +472,89 @@ export function createRegistrationService(
     });
   }
 
+  async function updateRegistrationTicket(
+    registrationId: string,
+    ticketTier: TicketTier,
+    viewer: SafeUser
+  ) {
+    if (viewer.role !== UserRole.ORGANIZER) {
+      throw new ForbiddenError('Only organizers can change attendee ticket tiers');
+    }
+
+    return prisma.$transaction(async (tx) => {
+      const lockedRegs = await tx.$queryRaw<
+        Array<{
+          id: string;
+          status: RegistrationStatus;
+          ticketTier: TicketTier;
+          ticketPriceInr: number;
+          isArchived: boolean;
+        }>
+      >`
+        SELECT r.id, r.status, r."ticketTier", r."ticketPriceInr", e."isArchived"
+        FROM "Registration" r
+        JOIN "Session" s ON s.id = r."sessionId"
+        JOIN "Event" e ON e.id = s."eventId"
+        WHERE r.id = ${registrationId}::uuid
+        FOR UPDATE OF r
+      `;
+
+      const current = lockedRegs[0];
+      if (!current) {
+        throw new NotFoundError('Registration not found');
+      }
+
+      if (current.isArchived) {
+        throw new ConflictError(
+          'Cannot modify registrations belonging to an archived event'
+        );
+      }
+
+      if (
+        current.status === RegistrationStatus.CANCELLED ||
+        current.status === RegistrationStatus.EXPIRED
+      ) {
+        throw new ConflictError(
+          `Cannot change ticket for a ${current.status} registration`
+        );
+      }
+
+      if (current.ticketTier === ticketTier) {
+        return tx.registration.findUniqueOrThrow({ where: { id: registrationId } });
+      }
+
+      const nextPriceInr = getTicketPriceInr(ticketTier);
+
+      const updated = await tx.registration.update({
+        where: { id: registrationId },
+        data: {
+          ticketTier,
+          ticketPriceInr: nextPriceInr,
+        },
+      });
+
+      await tx.registrationHistory.create({
+        data: {
+          registrationId,
+          entryType: HistoryEntryType.NOTE,
+          fromStatus: null,
+          toStatus: null,
+          note: `Ticket changed from Rs. ${current.ticketPriceInr} (${current.ticketTier}) to Rs. ${nextPriceInr} (${ticketTier})`,
+          actorId: viewer.id,
+          actorType: ActorType.USER,
+        },
+      });
+
+      return updated;
+    });
+  }
+
   return {
     createRegistration,
     transitionRegistration,
     listRegistrations,
     getRegistrationHistory,
     addRegistrationNote,
+    updateRegistrationTicket,
   };
 }

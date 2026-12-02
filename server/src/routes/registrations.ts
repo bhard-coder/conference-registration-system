@@ -1,9 +1,10 @@
 import { Router } from 'express';
-import { RegistrationStatus } from '@prisma/client';
+import { RegistrationStatus, TicketTier, UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { getEnv, type AppEnv } from '../config/env.js';
 import { getPrisma, type AppPrismaClient } from '../lib/prisma.js';
 import { createAuthenticateMiddleware } from '../middleware/authenticate.js';
+import { requireRole } from '../middleware/authorize.js';
 import { validateRequest } from '../middleware/validate.js';
 import { createRegistrationService } from '../services/registrationService.js';
 
@@ -15,6 +16,7 @@ const statusValues = new Set<string>(Object.values(RegistrationStatus));
 
 const listRegistrationsQuerySchema = z.object({
   search: z.string().trim().max(200).optional(),
+  email: z.string().trim().max(255).optional(),
   eventId: z.string().uuid('Invalid eventId').optional(),
   sessionId: z.string().uuid('Invalid sessionId').optional(),
   status: z
@@ -57,6 +59,10 @@ const optionalNoteBodySchema = z
 
 const addNoteBodySchema = z.object({
   note: z.string().trim().min(1, 'Note cannot be empty').max(1000),
+});
+
+const updateTicketBodySchema = z.object({
+  ticketTier: z.nativeEnum(TicketTier),
 });
 
 export function createRegistrationsRouter(
@@ -171,6 +177,25 @@ export function createRegistrationsRouter(
           req.user!
         );
         res.status(201).json({ entry });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  router.patch(
+    '/:id/ticket',
+    requireRole(UserRole.ORGANIZER),
+    validateRequest({ params: regIdParamSchema, body: updateTicketBodySchema }),
+    async (req, res, next) => {
+      try {
+        const { id } = req.params as z.infer<typeof regIdParamSchema>;
+        const registration = await registrationService.updateRegistrationTicket(
+          id,
+          req.body.ticketTier,
+          req.user!
+        );
+        res.json({ registration });
       } catch (error) {
         next(error);
       }

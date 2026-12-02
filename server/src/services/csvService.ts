@@ -1,7 +1,8 @@
 import { parse } from 'csv-parse/sync';
-import { UserRole } from '@prisma/client';
+import { TicketTier, UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { getEnv } from '../config/env.js';
+import { parseTicketTierInput } from '../domain/tickets.js';
 import { getPrisma, type AppPrismaClient } from '../lib/prisma.js';
 import type { SafeUser } from '../types/auth.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../utils/errors.js';
@@ -16,6 +17,37 @@ export interface CsvImportRowResult {
   outcome: CsvImportOutcome;
   reason?: string;
   registrationId?: string;
+  ticketTier?: TicketTier;
+  ticketPriceInr?: number;
+}
+
+const TICKET_HEADER_ALIASES = new Set([
+  'ticket',
+  'tickets',
+  'tickettier',
+  'tickettype',
+  'ticketprice',
+  'ticketpriceinr',
+  'ticketpreference',
+  'ticketoption',
+  'tier',
+  'price',
+  'priceinr',
+  'amount',
+  'fee',
+]);
+
+function extractTicketColumnValue(record: Record<string, unknown>): string {
+  for (const [key, value] of Object.entries(record)) {
+    const normalizedKey = key.toLowerCase().replace(/[\s_\-()]+/g, '');
+    if (TICKET_HEADER_ALIASES.has(normalizedKey)) {
+      const trimmed = String(value ?? '').trim();
+      if (trimmed) {
+        return trimmed;
+      }
+    }
+  }
+  return '';
 }
 
 export interface CsvImportResult {
@@ -103,6 +135,7 @@ export function createCsvService(
       const rowNumber = i + 2;
       const rawName = String(record.name ?? '').trim();
       const rawEmail = String(record.email ?? '').trim();
+      const rawTicket = extractTicketColumnValue(record);
 
       const validated = rowValidationSchema.safeParse({
         name: rawName,
@@ -122,12 +155,27 @@ export function createCsvService(
         continue;
       }
 
+      const parsedTicketTier = parseTicketTierInput(rawTicket);
+      if (rawTicket && !parsedTicketTier) {
+        rejectedCount += 1;
+        rows.push({
+          rowNumber,
+          name: validated.data.name,
+          email: validated.data.email.toLowerCase(),
+          outcome: 'rejected',
+          reason:
+            'Invalid ticket tier; expected SESSION_ONLY, SESSION_WITH_QA, SESSION_QA_AND_FOOD, or 100/200/300',
+        });
+        continue;
+      }
+
       try {
         const registration = await registrationService.createRegistration(
           sessionId,
           {
             attendeeName: validated.data.name,
             attendeeEmail: validated.data.email,
+            ticketTier: parsedTicketTier,
             note: 'Imported via CSV',
           },
           viewer
@@ -139,6 +187,8 @@ export function createCsvService(
           email: registration.attendeeEmail,
           outcome: 'created',
           registrationId: registration.id,
+          ticketTier: registration.ticketTier,
+          ticketPriceInr: registration.ticketPriceInr,
         });
       } catch (error) {
         if (error instanceof ConflictError) {
@@ -226,6 +276,8 @@ export function createCsvService(
       'Checked In At',
       'Cancelled At',
       'Expired At',
+      'Ticket Tier',
+      'Ticket Price (INR)',
     ].join(',');
 
     const lines = registrations.map((r) =>
@@ -238,6 +290,8 @@ export function createCsvService(
         escapeCsvCell(r.checkedInAt?.toISOString() ?? ''),
         escapeCsvCell(r.cancelledAt?.toISOString() ?? ''),
         escapeCsvCell(r.expiredAt?.toISOString() ?? ''),
+        escapeCsvCell(r.ticketTier),
+        escapeCsvCell(String(r.ticketPriceInr)),
       ].join(',')
     );
 

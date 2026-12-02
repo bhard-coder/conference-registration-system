@@ -32,12 +32,33 @@ export function CsvImportPanel({
     }
   }
 
+  function handleDownloadSample() {
+    const sampleCsv = [
+      'name,email,ticket',
+      'Aarav Sharma,aarav@example.com,100',
+      'Meera Nair,meera@example.com,200',
+      'Rohan Verma,rohan@example.com,300',
+      'Priya Gupta,priya@example.com,',
+    ].join('\r\n');
+    const blob = new Blob([sampleCsv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'sample-attendees.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <section className="card">
       <h2>Bulk Import Attendees (CSV)</h2>
       <p className="muted">
-        Upload a CSV with <code>name</code> and <code>email</code> columns. Valid rows
-        are reserved even if other rows are duplicates or invalid.
+        Upload a CSV with <code>name</code>, <code>email</code>, and an optional{' '}
+        <code>ticket</code> column (<code>100</code>, <code>200</code>, or{' '}
+        <code>300</code>). Blank ticket cells default to Rs. 100. Valid rows are
+        reserved even if other rows are duplicates or invalid.
       </p>
 
       <form className="header-actions" onSubmit={handleSubmit}>
@@ -53,6 +74,13 @@ export function CsvImportPanel({
           disabled={!file || uploading}
         >
           {uploading ? 'Importing...' : 'Upload & Import CSV'}
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={handleDownloadSample}
+        >
+          Download Sample CSV
         </button>
       </form>
 
@@ -94,7 +122,12 @@ export function CsvImportPanel({
                           {row.outcome}
                         </span>
                       </td>
-                      <td>{row.reason ?? 'Reserved'}</td>
+                      <td>
+                        {row.reason ??
+                          (row.ticketPriceInr
+                            ? `Reserved (Rs. ${row.ticketPriceInr})`
+                            : 'Reserved')}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

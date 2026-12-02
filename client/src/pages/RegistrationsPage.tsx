@@ -10,10 +10,13 @@ import {
   createRegistration,
   getRegistrationHistory,
   listRegistrations,
+  updateRegistrationTicket,
 } from '../api/registrations';
+import { addToWaitlist } from '../api/waitlist';
 import { PaginationControls } from '../components/PaginationControls';
 import { EmptyState, ErrorState, LoadingState } from '../components/States';
 import { StatusBadge } from '../components/StatusBadge';
+import { useAuth } from '../context/AuthContext';
 import type {
   EventItem,
   PaginationMeta,
@@ -21,13 +24,16 @@ import type {
   RegistrationItem,
   RegistrationStatus,
   SessionWithEvent,
+  TicketTier,
 } from '../types/domain';
 import {
   formatLocalDateTime,
   formatSessionTimeInZone,
 } from '../utils/dateFormat';
+import { SESSION_TICKETS, formatTicketLabel } from '../utils/tickets';
 
 export function RegistrationsPage() {
+  const { isOrganizer } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialSessionId = searchParams.get('sessionId') ?? '';
 
@@ -42,6 +48,7 @@ export function RegistrationsPage() {
   const [sessions, setSessions] = useState<SessionWithEvent[]>([]);
 
   const [search, setSearch] = useState('');
+  const [emailFilter, setEmailFilter] = useState('');
   const [eventFilter, setEventFilter] = useState('');
   const [sessionFilter, setSessionFilter] = useState(initialSessionId);
   const [statusFilter, setStatusFilter] = useState<RegistrationStatus | ''>('');
@@ -58,6 +65,7 @@ export function RegistrationsPage() {
   const [selectedSessionId, setSelectedSessionId] = useState(initialSessionId);
   const [attendeeName, setAttendeeName] = useState('');
   const [attendeeEmail, setAttendeeEmail] = useState('');
+  const [ticketTier, setTicketTier] = useState<TicketTier>('SESSION_ONLY');
   const [initialNote, setInitialNote] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -81,6 +89,7 @@ export function RegistrationsPage() {
     try {
       const data = await listRegistrations({
         search: search || undefined,
+        email: emailFilter || undefined,
         eventId: eventFilter || undefined,
         sessionId: sessionFilter || undefined,
         status: statusFilter || undefined,
@@ -96,7 +105,17 @@ export function RegistrationsPage() {
     } finally {
       setLoading(false);
     }
-  }, [eventFilter, page, pageSize, search, sessionFilter, sortBy, sortOrder, statusFilter]);
+  }, [
+    emailFilter,
+    eventFilter,
+    page,
+    pageSize,
+    search,
+    sessionFilter,
+    sortBy,
+    sortOrder,
+    statusFilter,
+  ]);
 
   useEffect(() => {
     loadFiltersData();
@@ -112,6 +131,7 @@ export function RegistrationsPage() {
 
   function handleClearFilters() {
     setSearch('');
+    setEmailFilter('');
     setEventFilter('');
     setSessionFilter('');
     setStatusFilter('');
@@ -126,23 +146,40 @@ export function RegistrationsPage() {
   async function handleCreateSubmit(e: FormEvent) {
     e.preventDefault();
     if (!selectedSessionId) return;
+    const selectedSession = sessions.find((s) => s.id === selectedSessionId);
+    const isFull = selectedSession ? selectedSession.remainingSeats === 0 : false;
     setActionError(null);
     setSaving(true);
     try {
-      await createRegistration(selectedSessionId, {
-        attendeeName,
-        attendeeEmail,
-        note: initialNote || undefined,
-      });
+      if (isFull) {
+        await addToWaitlist(selectedSessionId, {
+          attendeeName,
+          attendeeEmail,
+          ticketTier,
+          note: initialNote || undefined,
+        });
+      } else {
+        await createRegistration(selectedSessionId, {
+          attendeeName,
+          attendeeEmail,
+          ticketTier,
+          note: initialNote || undefined,
+        });
+      }
       setAttendeeName('');
       setAttendeeEmail('');
+      setTicketTier('SESSION_ONLY');
       setInitialNote('');
       setShowCreate(false);
       window.dispatchEvent(new Event('alerts-updated'));
       await Promise.all([loadRegistrations(), loadFiltersData()]);
     } catch (err) {
       setActionError(
-        err instanceof ApiError ? err.message : 'Failed to create registration'
+        err instanceof ApiError
+          ? err.message
+          : isFull
+            ? 'Failed to add attendee to waiting list'
+            : 'Failed to create registration'
       );
     } finally {
       setSaving(false);
@@ -166,6 +203,21 @@ export function RegistrationsPage() {
     } catch (err) {
       setActionError(
         err instanceof ApiError ? err.message : 'Failed to update registration status'
+      );
+    }
+  }
+
+  async function handleTicketChange(regId: string, nextTier: TicketTier) {
+    setActionError(null);
+    try {
+      await updateRegistrationTicket(regId, nextTier);
+      await loadRegistrations();
+      if (timelineRegId === regId) {
+        setHistory(await getRegistrationHistory(regId));
+      }
+    } catch (err) {
+      setActionError(
+        err instanceof ApiError ? err.message : 'Failed to update attendee ticket'
       );
     }
   }
@@ -201,7 +253,7 @@ export function RegistrationsPage() {
   }
 
   const hasActiveFilters = Boolean(
-    search || eventFilter || sessionFilter || statusFilter
+    search || emailFilter || eventFilter || sessionFilter || statusFilter
   );
   const rangeStart =
     pagination.totalItems === 0 ? 0 : (pagination.page - 1) * pagination.pageSize + 1;
@@ -245,11 +297,22 @@ export function RegistrationsPage() {
             >
               {sessions.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.event.name} — {s.title} ({s.remainingSeats} left)
+                  {s.event.name} — {s.title} (
+                  {s.remainingSeats === 0
+                    ? 'Full — Waitlist available'
+                    : `${s.remainingSeats} left`}
+                  )
                 </option>
               ))}
             </select>
           </label>
+          {sessions.find((s) => s.id === selectedSessionId)?.remainingSeats ===
+            0 && (
+            <div className="field field-full muted">
+              Selected session is at full capacity — submitting will add the
+              attendee to the waiting list.
+            </div>
+          )}
           <label className="field">
             <span>Attendee Name</span>
             <input
@@ -268,6 +331,20 @@ export function RegistrationsPage() {
             />
           </label>
           <label className="field">
+            <span>Ticket Tier</span>
+            <select
+              aria-label="Ticket tier"
+              value={ticketTier}
+              onChange={(e) => setTicketTier(e.target.value as TicketTier)}
+            >
+              {SESSION_TICKETS.map((ticket) => (
+                <option key={ticket.tier} value={ticket.tier}>
+                  Rs. {ticket.priceInr} — {ticket.label} ({ticket.description})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
             <span>Note (optional)</span>
             <input
               value={initialNote}
@@ -276,7 +353,11 @@ export function RegistrationsPage() {
           </label>
           <div className="form-actions">
             <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? 'Booking...' : 'Reserve Seat'}
+              {saving
+                ? 'Saving...'
+                : sessions.find((s) => s.id === selectedSessionId)?.remainingSeats === 0
+                  ? 'Add to Waitlist'
+                  : 'Reserve Seat'}
             </button>
           </div>
         </form>
@@ -290,6 +371,16 @@ export function RegistrationsPage() {
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
+            setPage(1);
+          }}
+        />
+        <input
+          type="search"
+          aria-label="Filter by attendee email"
+          placeholder="Filter by attendee email..."
+          value={emailFilter}
+          onChange={(e) => {
+            setEmailFilter(e.target.value);
             setPage(1);
           }}
         />
@@ -433,6 +524,26 @@ export function RegistrationsPage() {
                     )}
                     <div className="header-actions">
                       <StatusBadge status={reg.status} />
+                      <span className="ticket-badge">
+                        {formatTicketLabel(reg.ticketTier, reg.ticketPriceInr)}
+                      </span>
+                      {isOrganizer &&
+                        reg.status !== 'CANCELLED' &&
+                        reg.status !== 'EXPIRED' && (
+                          <select
+                            aria-label={`Change ticket for ${reg.attendeeName}`}
+                            value={reg.ticketTier ?? 'SESSION_ONLY'}
+                            onChange={(e) =>
+                              handleTicketChange(reg.id, e.target.value as TicketTier)
+                            }
+                          >
+                            {SESSION_TICKETS.map((ticket) => (
+                              <option key={ticket.tier} value={ticket.tier}>
+                                Rs. {ticket.priceInr} — {ticket.label}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                       <span className="muted">
                         Reserved:{' '}
                         {formatSessionTimeInZone(

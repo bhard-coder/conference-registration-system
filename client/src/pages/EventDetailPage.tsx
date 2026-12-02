@@ -15,17 +15,19 @@ import {
   updateSession,
 } from '../api/events';
 import { createRegistration } from '../api/registrations';
+import { addToWaitlist } from '../api/waitlist';
 import { CapacityMeter } from '../components/CapacityMeter';
 import { EmptyState, ErrorState, LoadingState } from '../components/States';
 import { TimezoneSelect } from '../components/TimezoneSelect';
 import { useAuth } from '../context/AuthContext';
-import type { EventDetail, SessionItem, User } from '../types/domain';
+import type { EventDetail, SessionItem, TicketTier, User } from '../types/domain';
 import {
   formatCalendarDate,
   formatSessionTimeInZone,
   isoToZonedDateTimeInput,
   zonedDateTimeInputToIso,
 } from '../utils/dateFormat';
+import { SESSION_TICKETS } from '../utils/tickets';
 
 interface SessionFormState {
   title: string;
@@ -75,6 +77,13 @@ export function EventDetailPage() {
   const [registerSessionId, setRegisterSessionId] = useState<string | null>(null);
   const [regName, setRegName] = useState('');
   const [regEmail, setRegEmail] = useState('');
+  const [regTicketTier, setRegTicketTier] = useState<TicketTier>('SESSION_ONLY');
+  const [waitlistSessionId, setWaitlistSessionId] = useState<string | null>(null);
+  const [waitlistName, setWaitlistName] = useState('');
+  const [waitlistEmail, setWaitlistEmail] = useState('');
+  const [waitlistTicketTier, setWaitlistTicketTier] =
+    useState<TicketTier>('SESSION_ONLY');
+  const [waitlistNote, setWaitlistNote] = useState('');
 
   const [staffSessionId, setStaffSessionId] = useState<string | null>(null);
   const [assignedStaff, setAssignedStaff] = useState<User[]>([]);
@@ -260,9 +269,11 @@ export function EventDetailPage() {
       await createRegistration(sessionId, {
         attendeeName: regName,
         attendeeEmail: regEmail,
+        ticketTier: regTicketTier,
       });
       setRegName('');
       setRegEmail('');
+      setRegTicketTier('SESSION_ONLY');
       setRegisterSessionId(null);
       setActionMessage('Attendee registered as Reserved.');
       window.dispatchEvent(new Event('alerts-updated'));
@@ -270,6 +281,34 @@ export function EventDetailPage() {
     } catch (err) {
       setActionError(
         err instanceof ApiError ? err.message : 'Failed to register attendee'
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleWaitlistSubmit(e: FormEvent, sessionId: string) {
+    e.preventDefault();
+    setActionError(null);
+    setActionMessage(null);
+    setSaving(true);
+    try {
+      await addToWaitlist(sessionId, {
+        attendeeName: waitlistName,
+        attendeeEmail: waitlistEmail,
+        ticketTier: waitlistTicketTier,
+        note: waitlistNote.trim() || undefined,
+      });
+      setWaitlistName('');
+      setWaitlistEmail('');
+      setWaitlistTicketTier('SESSION_ONLY');
+      setWaitlistNote('');
+      setWaitlistSessionId(null);
+      setActionMessage('Attendee added to the session waiting list.');
+      await fetchEvent();
+    } catch (err) {
+      setActionError(
+        err instanceof ApiError ? err.message : 'Failed to add attendee to waiting list'
       );
     } finally {
       setSaving(false);
@@ -674,6 +713,9 @@ export function EventDetailPage() {
                         session.reservationHoldMinutes ??
                         30}{' '}
                       min
+                      {(session.waitlistCount ?? 0) > 0
+                        ? ` · Waitlist: ${session.waitlistCount}`
+                        : ''}
                     </p>
                     <CapacityMeter
                       occupied={session.occupiedSeats}
@@ -684,21 +726,36 @@ export function EventDetailPage() {
                     <Link className="btn btn-secondary" to={`/sessions/${session.id}`}>
                       Details
                     </Link>
-                    {!event.isArchived && (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={session.remainingSeats === 0}
-                        onClick={() => {
-                          setActionError(null);
-                          setRegisterSessionId(
-                            registerSessionId === session.id ? null : session.id
-                          );
-                        }}
-                      >
-                        {registerSessionId === session.id ? 'Close' : 'Register'}
-                      </button>
-                    )}
+                    {!event.isArchived &&
+                      (session.remainingSeats === 0 ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => {
+                            setActionError(null);
+                            setRegisterSessionId(null);
+                            setWaitlistSessionId(
+                              waitlistSessionId === session.id ? null : session.id
+                            );
+                          }}
+                        >
+                          {waitlistSessionId === session.id ? 'Close' : 'Add to Waitlist'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => {
+                            setActionError(null);
+                            setWaitlistSessionId(null);
+                            setRegisterSessionId(
+                              registerSessionId === session.id ? null : session.id
+                            );
+                          }}
+                        >
+                          {registerSessionId === session.id ? 'Close' : 'Register'}
+                        </button>
+                      ))}
                     {isOrganizer && (
                       <>
                         <button
@@ -749,9 +806,76 @@ export function EventDetailPage() {
                         onChange={(e) => setRegEmail(e.target.value)}
                       />
                     </label>
+                    <label className="field">
+                      <span>Ticket Tier</span>
+                      <select
+                        aria-label="Ticket tier"
+                        value={regTicketTier}
+                        onChange={(e) => setRegTicketTier(e.target.value as TicketTier)}
+                      >
+                        {SESSION_TICKETS.map((ticket) => (
+                          <option key={ticket.tier} value={ticket.tier}>
+                            Rs. {ticket.priceInr} — {ticket.label} ({ticket.description})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     <div className="form-actions">
                       <button type="submit" className="btn btn-primary" disabled={saving}>
                         {saving ? 'Booking...' : 'Reserve Seat'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {waitlistSessionId === session.id && (
+                  <form
+                    className="subpanel form-grid"
+                    onSubmit={(e) => handleWaitlistSubmit(e, session.id)}
+                  >
+                    <label className="field">
+                      <span>Attendee Name</span>
+                      <input
+                        required
+                        value={waitlistName}
+                        onChange={(e) => setWaitlistName(e.target.value)}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Attendee Email</span>
+                      <input
+                        type="email"
+                        required
+                        value={waitlistEmail}
+                        onChange={(e) => setWaitlistEmail(e.target.value)}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Ticket Tier</span>
+                      <select
+                        aria-label="Waitlist ticket tier"
+                        value={waitlistTicketTier}
+                        onChange={(e) =>
+                          setWaitlistTicketTier(e.target.value as TicketTier)
+                        }
+                      >
+                        {SESSION_TICKETS.map((ticket) => (
+                          <option key={ticket.tier} value={ticket.tier}>
+                            Rs. {ticket.priceInr} — {ticket.label} ({ticket.description})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="field">
+                      <span>Note (optional)</span>
+                      <input
+                        value={waitlistNote}
+                        onChange={(e) => setWaitlistNote(e.target.value)}
+                      />
+                    </label>
+                    <div className="form-actions">
+                      <button type="submit" className="btn btn-primary" disabled={saving}>
+                        {saving ? 'Adding...' : 'Join Waitlist'}
                       </button>
                     </div>
                   </form>

@@ -5,10 +5,12 @@ import type {
   RegistrationHistoryEntry,
   RegistrationItem,
   RegistrationStatus,
+  TicketTier,
 } from '../types/domain';
 
 export interface ListRegistrationsParams {
   search?: string;
+  email?: string;
   eventId?: string;
   sessionId?: string;
   status?: RegistrationStatus | '';
@@ -23,6 +25,7 @@ export async function listRegistrations(
 ): Promise<PaginatedRegistrations> {
   const searchParams = new URLSearchParams();
   if (params.search) searchParams.set('search', params.search);
+  if (params.email) searchParams.set('email', params.email);
   if (params.eventId) searchParams.set('eventId', params.eventId);
   if (params.sessionId) searchParams.set('sessionId', params.sessionId);
   if (params.status) searchParams.set('status', params.status);
@@ -37,7 +40,12 @@ export async function listRegistrations(
 
 export async function createRegistration(
   sessionId: string,
-  input: { attendeeName: string; attendeeEmail: string; note?: string }
+  input: {
+    attendeeName: string;
+    attendeeEmail: string;
+    ticketTier?: TicketTier;
+    note?: string;
+  }
 ): Promise<RegistrationItem> {
   const data = await apiRequest<{ registration: RegistrationItem }>(
     `/sessions/${sessionId}/registrations`,
@@ -86,6 +94,20 @@ export async function cancelRegistration(
     {
       method: 'POST',
       body: note ? { note } : {},
+    }
+  );
+  return data.registration;
+}
+
+export async function updateRegistrationTicket(
+  id: string,
+  ticketTier: TicketTier
+): Promise<RegistrationItem> {
+  const data = await apiRequest<{ registration: RegistrationItem }>(
+    `/registrations/${id}/ticket`,
+    {
+      method: 'PATCH',
+      body: { ticketTier },
     }
   );
   return data.registration;

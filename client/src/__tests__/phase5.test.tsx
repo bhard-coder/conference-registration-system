@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as eventsApi from '../api/events';
 import * as regApi from '../api/registrations';
+import * as waitlistApi from '../api/waitlist';
 import * as AuthContext from '../context/AuthContext';
 import { AssignedSessionsPage } from '../pages/AssignedSessionsPage';
 import { RegistrationsPage } from '../pages/RegistrationsPage';
@@ -87,6 +88,23 @@ describe('Phase 5 UI — Session Details, Assigned Sessions & Advanced Registrat
       },
     ]);
 
+    vi.spyOn(waitlistApi, 'listSessionWaitlist').mockResolvedValue([
+      {
+        id: 'wl-1',
+        sessionId: 'sess-1',
+        attendeeName: 'Wait Guest',
+        attendeeEmail: 'waitguest@test.local',
+        ticketTier: 'SESSION_WITH_QA',
+        ticketPriceInr: 200,
+        note: 'Early bird',
+        status: 'WAITING',
+        promotedRegistrationId: null,
+        promotedAt: null,
+        createdAt: '2026-09-01T09:00:00Z',
+        updatedAt: '2026-09-01T09:00:00Z',
+      },
+    ]);
+
     const updateSessionSpy = vi
       .spyOn(eventsApi, 'updateSession')
       .mockResolvedValue({
@@ -123,6 +141,16 @@ describe('Phase 5 UI — Session Details, Assigned Sessions & Advanced Registrat
     expect(screen.getByRole('button', { name: 'Assign Staff' })).toBeInTheDocument();
     expect(
       screen.getByRole('option', { name: /Staff Two/i })
+    ).toBeInTheDocument();
+
+    expect(screen.getByText('Rs. 100')).toBeInTheDocument();
+    expect(screen.getByText('Rs. 200')).toBeInTheDocument();
+    expect(screen.getByText('Rs. 300')).toBeInTheDocument();
+    expect(screen.getByText('Waiting List (1)')).toBeInTheDocument();
+    expect(screen.getByText('#1 Wait Guest')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Promote' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Remove from Waitlist' })
     ).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Reservation hold minutes'), {
@@ -194,6 +222,22 @@ describe('Phase 5 UI — Session Details, Assigned Sessions & Advanced Registrat
   });
 
   it('passes event filter, pageSize, and shows total matching count on RegistrationsPage', async () => {
+    vi.spyOn(AuthContext, 'useAuth').mockReturnValue({
+      user: {
+        id: 'org-1',
+        email: 'org@test.local',
+        name: 'Org',
+        role: 'ORGANIZER',
+        isActive: true,
+        createdAt: '',
+        updatedAt: '',
+      },
+      isLoading: false,
+      isOrganizer: true,
+      isStaff: false,
+      login: vi.fn(),
+      logout: vi.fn(),
+    });
     vi.spyOn(eventsApi, 'listEvents').mockResolvedValue([
       {
         id: 'ev-1',
@@ -227,6 +271,9 @@ describe('Phase 5 UI — Session Details, Assigned Sessions & Advanced Registrat
       ).toBeInTheDocument();
     });
 
+    fireEvent.change(screen.getByLabelText('Filter by attendee email'), {
+      target: { value: 'alice@example.com' },
+    });
     fireEvent.change(screen.getByLabelText('Filter by event'), {
       target: { value: 'ev-1' },
     });
@@ -237,6 +284,7 @@ describe('Phase 5 UI — Session Details, Assigned Sessions & Advanced Registrat
     await waitFor(() => {
       expect(listSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({
+          email: 'alice@example.com',
           eventId: 'ev-1',
           pageSize: 50,
           page: 1,

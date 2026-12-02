@@ -1,5 +1,5 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import { UserRole } from '@prisma/client';
+import { TicketTier, UserRole } from '@prisma/client';
 import multer from 'multer';
 import { z } from 'zod';
 import { getEnv, type AppEnv } from '../config/env.js';
@@ -11,6 +11,7 @@ import { validateRequest } from '../middleware/validate.js';
 import { createCsvService } from '../services/csvService.js';
 import { createRegistrationService } from '../services/registrationService.js';
 import { createSessionService } from '../services/sessionService.js';
+import { createWaitlistService } from '../services/waitlistService.js';
 import { BadRequestError } from '../utils/errors.js';
 
 const sessionIdParamSchema = z.object({
@@ -54,6 +55,7 @@ const assignStaffBodySchema = z.object({
 const createRegistrationBodySchema = z.object({
   attendeeName: z.string().trim().min(1).max(150),
   attendeeEmail: z.string().trim().email().max(255),
+  ticketTier: z.nativeEnum(TicketTier).optional(),
   note: z.string().trim().max(1000).optional(),
 });
 
@@ -69,6 +71,10 @@ export function createSessionsRouter(
     env.RESERVATION_HOLD_MINUTES
   );
   const csvService = createCsvService(prisma, env.RESERVATION_HOLD_MINUTES);
+  const waitlistService = createWaitlistService(
+    prisma,
+    env.RESERVATION_HOLD_MINUTES
+  );
 
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -259,6 +265,41 @@ export function createSessionsRouter(
           `attachment; filename="session-${sessionId}-checkin-sheet.csv"`
         );
         res.send(csv);
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  router.get(
+    '/:id/waitlist',
+    validateRequest({ params: sessionIdParamSchema }),
+    async (req, res, next) => {
+      try {
+        const { id } = req.params as z.infer<typeof sessionIdParamSchema>;
+        const entries = await waitlistService.listSessionWaitlist(id, req.user!);
+        res.json({ entries });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  router.post(
+    '/:id/waitlist',
+    validateRequest({
+      params: sessionIdParamSchema,
+      body: createRegistrationBodySchema,
+    }),
+    async (req, res, next) => {
+      try {
+        const { id } = req.params as z.infer<typeof sessionIdParamSchema>;
+        const entry = await waitlistService.addToWaitlist(
+          id,
+          req.body,
+          req.user!
+        );
+        res.status(201).json({ entry });
       } catch (error) {
         next(error);
       }

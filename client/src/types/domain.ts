@@ -12,6 +12,13 @@ export type ActorType = 'USER' | 'SYSTEM';
 
 export type CapacityAlertState = 'NONE' | 'ACTIVE' | 'DISMISSED';
 
+export type TicketTier =
+  | 'SESSION_ONLY'
+  | 'SESSION_WITH_QA'
+  | 'SESSION_QA_AND_FOOD';
+
+export type WaitlistStatus = 'WAITING' | 'PROMOTED' | 'REMOVED';
+
 export interface AssignedSessionSummary {
   id: string;
   title: string;
@@ -50,6 +57,7 @@ export interface SessionItem {
   effectiveReservationHoldMinutes?: number;
   occupiedSeats: number;
   remainingSeats: number;
+  waitlistCount?: number;
   capacityAlert: {
     state: CapacityAlertState;
     triggeredAt: string | null;
@@ -121,6 +129,8 @@ export interface RegistrationItem {
   sessionId: string;
   attendeeName: string;
   attendeeEmail: string;
+  ticketTier?: TicketTier;
+  ticketPriceInr?: number;
   status: RegistrationStatus;
   reservedAt: string;
   expiresAt: string;
@@ -164,6 +174,21 @@ export interface PaginatedRegistrations {
   pagination: PaginationMeta;
 }
 
+export interface WaitlistEntry {
+  id: string;
+  sessionId: string;
+  attendeeName: string;
+  attendeeEmail: string;
+  ticketTier: TicketTier;
+  ticketPriceInr: number;
+  note: string | null;
+  status: WaitlistStatus;
+  promotedRegistrationId: string | null;
+  promotedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type CsvImportOutcome = 'created' | 'duplicate' | 'rejected';
 
 export interface CsvImportRowResult {
@@ -173,6 +198,8 @@ export interface CsvImportRowResult {
   outcome: CsvImportOutcome;
   reason?: string;
   registrationId?: string;
+  ticketTier?: TicketTier;
+  ticketPriceInr?: number;
 }
 
 export interface CsvImportResult {

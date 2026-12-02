@@ -37,6 +37,18 @@ enum CapacityAlertState {
   DISMISSED
 }
 
+enum TicketTier {
+  SESSION_ONLY
+  SESSION_WITH_QA
+  SESSION_QA_AND_FOOD
+}
+
+enum WaitlistStatus {
+  WAITING
+  PROMOTED
+  REMOVED
+}
+
 model User {
   id           String   @id @default(uuid()) @db.Uuid
   email        String   @unique
@@ -47,11 +59,12 @@ model User {
   createdAt    DateTime @default(now()) @db.Timestamptz(6)
   updatedAt    DateTime @updatedAt @db.Timestamptz(6)
 
-  staffAssignments     SessionStaffAssignment[] @relation("StaffAssignee")
-  grantedAssignments   SessionStaffAssignment[] @relation("StaffAssigner")
-  createdRegistrations Registration[]           @relation("RegistrationCreator")
-  historyEntries       RegistrationHistory[]    @relation("HistoryActor")
-  dismissedAlerts      SessionCapacityAlert[]   @relation("AlertDismisser")
+  staffAssignments       SessionStaffAssignment[] @relation("StaffAssignee")
+  grantedAssignments     SessionStaffAssignment[] @relation("StaffAssigner")
+  createdRegistrations   Registration[]           @relation("RegistrationCreator")
+  historyEntries         RegistrationHistory[]    @relation("HistoryActor")
+  dismissedAlerts        SessionCapacityAlert[]   @relation("AlertDismisser")
+  createdWaitlistEntries SessionWaitlistEntry[]   @relation("WaitlistCreator")
 }
 
 model Event {
@@ -88,6 +101,7 @@ model Session {
   staffAssignments SessionStaffAssignment[]
   registrations    Registration[]
   capacityAlert    SessionCapacityAlert?
+  waitlistEntries  SessionWaitlistEntry[]
 
   @@index([eventId])
   @@index([startTime])
@@ -109,11 +123,13 @@ model SessionStaffAssignment {
 }
 
 model Registration {
-  id            String             @id @default(uuid()) @db.Uuid
-  sessionId     String             @db.Uuid
-  attendeeName  String
-  attendeeEmail String
-  status        RegistrationStatus @default(RESERVED)
+  id             String             @id @default(uuid()) @db.Uuid
+  sessionId      String             @db.Uuid
+  attendeeName   String
+  attendeeEmail  String
+  ticketTier     TicketTier         @default(SESSION_ONLY)
+  ticketPriceInr Int                @default(100)
+  status         RegistrationStatus @default(RESERVED)
   reservedAt    DateTime           @default(now()) @db.Timestamptz(6)
   expiresAt     DateTime           @db.Timestamptz(6)
   confirmedAt   DateTime?          @db.Timestamptz(6)
@@ -124,9 +140,10 @@ model Registration {
   createdAt     DateTime           @default(now()) @db.Timestamptz(6)
   updatedAt     DateTime           @updatedAt @db.Timestamptz(6)
 
-  session   Session               @relation(fields: [sessionId], references: [id], onDelete: Restrict)
-  createdBy User?                 @relation("RegistrationCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  history   RegistrationHistory[]
+  session       Session               @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  createdBy     User?                 @relation("RegistrationCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  history       RegistrationHistory[]
+  waitlistEntry SessionWaitlistEntry?
 
   @@index([sessionId, status])
   @@index([status, expiresAt])
@@ -164,4 +181,26 @@ model SessionCapacityAlert {
   dismissedBy User?   @relation("AlertDismisser", fields: [dismissedById], references: [id], onDelete: Restrict)
 
   @@index([state])
+}
+
+model SessionWaitlistEntry {
+  id                     String         @id @default(uuid()) @db.Uuid
+  sessionId              String         @db.Uuid
+  attendeeName           String
+  attendeeEmail          String
+  ticketTier             TicketTier     @default(SESSION_ONLY)
+  ticketPriceInr         Int            @default(100)
+  note                   String?        @db.Text
+  status                 WaitlistStatus @default(WAITING)
+  promotedRegistrationId String?        @unique @db.Uuid
+  promotedAt             DateTime?      @db.Timestamptz(6)
+  createdById            String?        @db.Uuid
+  createdAt              DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime       @updatedAt @db.Timestamptz(6)
+
+  session              Session       @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  promotedRegistration Registration? @relation(fields: [promotedRegistrationId], references: [id], onDelete: Restrict)
+  createdBy            User?         @relation("WaitlistCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([sessionId, status, createdAt])
 }

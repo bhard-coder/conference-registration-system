@@ -221,4 +221,79 @@ describe('Phase 6 DB Integration — Partial-Success CSV Import & Check-In Expor
       .set('Authorization', `Bearer ${staffToken}`);
     expect(staffUnassignedExport.status).toBe(403);
   });
+
+  it('imports per-row CSV ticket preferences defaulting blanks to Rs. 100 and allows Organizer-only ticket updates', async () => {
+    const csvWithTickets = [
+      'name,email,Ticket Tier',
+      'Blank Default,blank.ticket@example.com,',
+      'QA Attendee,qa.ticket@example.com,Re.200',
+      'Food Attendee,food.ticket@example.com,300 session',
+      'Invalid Ticket,bad.ticket@example.com,999',
+    ].join('\n');
+
+    const importRes = await request(app)
+      .post(`/api/sessions/${sessionUnassignedId}/registrations/import`)
+      .set('Authorization', `Bearer ${orgToken}`)
+      .attach('file', Buffer.from(csvWithTickets, 'utf8'), 'tickets.csv');
+
+    expect(importRes.status).toBe(200);
+    expect(importRes.body.summary).toEqual({
+      totalRows: 4,
+      createdCount: 3,
+      duplicateCount: 0,
+      rejectedCount: 1,
+    });
+    expect(importRes.body.rows[0].ticketPriceInr).toBe(100);
+    expect(importRes.body.rows[1].ticketPriceInr).toBe(200);
+    expect(importRes.body.rows[2].ticketPriceInr).toBe(300);
+
+    const listRes = await request(app)
+      .get(`/api/registrations?sessionId=${sessionUnassignedId}&sortBy=reservedAt&sortOrder=asc`)
+      .set('Authorization', `Bearer ${orgToken}`);
+    expect(listRes.status).toBe(200);
+    const [blankReg, qaReg, foodReg] = listRes.body.items;
+    expect(blankReg.ticketTier).toBe('SESSION_ONLY');
+    expect(blankReg.ticketPriceInr).toBe(100);
+    expect(qaReg.ticketTier).toBe('SESSION_WITH_QA');
+    expect(qaReg.ticketPriceInr).toBe(200);
+    expect(foodReg.ticketTier).toBe('SESSION_QA_AND_FOOD');
+    expect(foodReg.ticketPriceInr).toBe(300);
+
+    // Staff cannot change ticket tiers (403)
+    const staffTicketAttempt = await request(app)
+      .patch(`/api/registrations/${blankReg.id}/ticket`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({ ticketTier: 'SESSION_QA_AND_FOOD' });
+    expect(staffTicketAttempt.status).toBe(403);
+
+    // Organizer changes attendee ticket on request -> updates price + appends history note
+    const orgTicketUpdate = await request(app)
+      .patch(`/api/registrations/${blankReg.id}/ticket`)
+      .set('Authorization', `Bearer ${orgToken}`)
+      .send({ ticketTier: 'SESSION_QA_AND_FOOD' });
+    expect(orgTicketUpdate.status).toBe(200);
+    expect(orgTicketUpdate.body.registration.ticketTier).toBe('SESSION_QA_AND_FOOD');
+    expect(orgTicketUpdate.body.registration.ticketPriceInr).toBe(300);
+
+    const historyRes = await request(app)
+      .get(`/api/registrations/${blankReg.id}/history`)
+      .set('Authorization', `Bearer ${orgToken}`);
+    expect(historyRes.status).toBe(200);
+    expect(
+      historyRes.body.history.some((h: { note: string | null }) =>
+        h.note?.includes('Ticket changed from Rs. 100 (SESSION_ONLY) to Rs. 300 (SESSION_QA_AND_FOOD)')
+      )
+    ).toBe(true);
+
+    // Cancelled registration cannot have its ticket changed (409)
+    await request(app)
+      .post(`/api/registrations/${blankReg.id}/cancel`)
+      .set('Authorization', `Bearer ${orgToken}`)
+      .send({});
+    const cancelledTicketAttempt = await request(app)
+      .patch(`/api/registrations/${blankReg.id}/ticket`)
+      .set('Authorization', `Bearer ${orgToken}`)
+      .send({ ticketTier: 'SESSION_ONLY' });
+    expect(cancelledTicketAttempt.status).toBe(409);
+  });
 });

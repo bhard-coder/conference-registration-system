@@ -387,8 +387,55 @@ describe('Phase 4 DB Integration — Registrations, Concurrency, State Machine, 
         attendeeEmail: 'default.hold@example.com',
       });
     expect(defaultRegRes.status).toBe(201);
+    expect(defaultRegRes.body.registration.ticketTier).toBe('SESSION_ONLY');
+    expect(defaultRegRes.body.registration.ticketPriceInr).toBe(100);
     const defaultReservedAt = new Date(defaultRegRes.body.registration.reservedAt).getTime();
     const defaultExpiresAt = new Date(defaultRegRes.body.registration.expiresAt).getTime();
     expect(defaultExpiresAt - defaultReservedAt).toBe(30 * 60_000);
+
+    // Ticket tiers: Rs. 200 (SESSION_WITH_QA), Rs. 300 (SESSION_QA_AND_FOOD), invalid rejected (400)
+    const invalidTierRes = await request(app)
+      .post(`/api/sessions/${assignedSessionId}/registrations`)
+      .set('Authorization', `Bearer ${orgToken}`)
+      .send({
+        attendeeName: 'Bad Tier',
+        attendeeEmail: 'bad.tier@example.com',
+        ticketTier: 'VIP_INVALID',
+      });
+    expect(invalidTierRes.status).toBe(400);
+
+    await request(app)
+      .post(`/api/registrations/${defaultRegRes.body.registration.id}/cancel`)
+      .set('Authorization', `Bearer ${orgToken}`)
+      .send({});
+
+    const qaTierRes = await request(app)
+      .post(`/api/sessions/${assignedSessionId}/registrations`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        attendeeName: 'QA Guest',
+        attendeeEmail: 'qa.guest@example.com',
+        ticketTier: 'SESSION_WITH_QA',
+      });
+    expect(qaTierRes.status).toBe(201);
+    expect(qaTierRes.body.registration.ticketTier).toBe('SESSION_WITH_QA');
+    expect(qaTierRes.body.registration.ticketPriceInr).toBe(200);
+
+    await request(app)
+      .post(`/api/registrations/${qaTierRes.body.registration.id}/cancel`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({});
+
+    const foodTierRes = await request(app)
+      .post(`/api/sessions/${assignedSessionId}/registrations`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        attendeeName: 'Food Guest',
+        attendeeEmail: 'food.guest@example.com',
+        ticketTier: 'SESSION_QA_AND_FOOD',
+      });
+    expect(foodTierRes.status).toBe(201);
+    expect(foodTierRes.body.registration.ticketTier).toBe('SESSION_QA_AND_FOOD');
+    expect(foodTierRes.body.registration.ticketPriceInr).toBe(300);
   });
 });

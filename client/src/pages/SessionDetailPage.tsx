@@ -9,18 +9,35 @@ import {
   updateSession,
 } from '../api/events';
 import { exportSessionCsv } from '../api/registrations';
+import {
+  addToWaitlist,
+  listSessionWaitlist,
+  promoteWaitlistEntry,
+  removeWaitlistEntry,
+} from '../api/waitlist';
 import { CapacityMeter } from '../components/CapacityMeter';
 import { CsvImportPanel } from '../components/CsvImportPanel';
 import { EmptyState, ErrorState, LoadingState } from '../components/States';
 import { useAuth } from '../context/AuthContext';
-import type { SessionDetail, User } from '../types/domain';
+import type {
+  SessionDetail,
+  TicketTier,
+  User,
+  WaitlistEntry,
+} from '../types/domain';
 import { formatSessionTimeInZone } from '../utils/dateFormat';
+import { SESSION_TICKETS, formatTicketLabel } from '../utils/tickets';
 
 export function SessionDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { isOrganizer } = useAuth();
 
   const [session, setSession] = useState<SessionDetail | null>(null);
+  const [waitlist, setWaitlist] = useState<WaitlistEntry[]>([]);
+  const [waitlistName, setWaitlistName] = useState('');
+  const [waitlistEmail, setWaitlistEmail] = useState('');
+  const [waitlistTier, setWaitlistTier] = useState<TicketTier>('SESSION_ONLY');
+  const [waitlistNote, setWaitlistNote] = useState('');
   const [staffPool, setStaffPool] = useState<User[]>([]);
   const [selectedStaffId, setSelectedStaffId] = useState('');
   const [holdMinutesInput, setHoldMinutesInput] = useState('');
@@ -34,8 +51,12 @@ export function SessionDetailPage() {
     setLoading(true);
     setError(null);
     try {
-      const detail = await getSessionById(id);
+      const [detail, waitlistEntries] = await Promise.all([
+        getSessionById(id),
+        listSessionWaitlist(id).catch(() => [] as WaitlistEntry[]),
+      ]);
       setSession(detail);
+      setWaitlist(waitlistEntries);
       setHoldMinutesInput(
         detail.reservationHoldMinutes != null ? String(detail.reservationHoldMinutes) : ''
       );
@@ -108,6 +129,63 @@ export function SessionDetailPage() {
     } catch (err) {
       setActionError(
         err instanceof ApiError ? err.message : 'Failed to update reservation hold window'
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleAddWaitlist(e: FormEvent) {
+    e.preventDefault();
+    if (!session) return;
+    setActionError(null);
+    setSaving(true);
+    try {
+      await addToWaitlist(session.id, {
+        attendeeName: waitlistName,
+        attendeeEmail: waitlistEmail,
+        ticketTier: waitlistTier,
+        note: waitlistNote.trim() || undefined,
+      });
+      setWaitlistName('');
+      setWaitlistEmail('');
+      setWaitlistTier('SESSION_ONLY');
+      setWaitlistNote('');
+      await loadSession();
+    } catch (err) {
+      setActionError(
+        err instanceof ApiError ? err.message : 'Failed to add attendee to waiting list'
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handlePromoteWaitlist(entryId: string) {
+    setActionError(null);
+    setSaving(true);
+    try {
+      await promoteWaitlistEntry(entryId);
+      window.dispatchEvent(new Event('alerts-updated'));
+      await loadSession();
+    } catch (err) {
+      setActionError(
+        err instanceof ApiError ? err.message : 'Failed to promote waitlist entry'
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleRemoveWaitlist(entryId: string) {
+    setActionError(null);
+    setSaving(true);
+    try {
+      await removeWaitlistEntry(entryId);
+      await loadSession();
+    } catch (err) {
+      setActionError(
+        err instanceof ApiError ? err.message : 'Failed to remove waitlist entry'
       );
     } finally {
       setSaving(false);
@@ -194,6 +272,121 @@ export function SessionDetailPage() {
           </div>
         )}
       </div>
+
+      <section className="card">
+        <h2>Session Tickets</h2>
+        <div className="ticket-grid">
+          {SESSION_TICKETS.map((ticket) => (
+            <div key={ticket.tier} className="ticket-card">
+              <span className="ticket-price">Rs. {ticket.priceInr}</span>
+              <strong>{ticket.label}</strong>
+              <span className="muted">{ticket.description}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>Waiting List ({waitlist.length})</h2>
+        {waitlist.length === 0 ? (
+          <EmptyState
+            title="Waiting list is empty"
+            description={
+              session.remainingSeats === 0
+                ? 'Session is full. Add attendees below to join the FIFO waiting list.'
+                : 'Waitlist entries appear here when the session reaches full capacity.'
+            }
+          />
+        ) : (
+          <ul className="staff-list">
+            {waitlist.map((entry, idx) => (
+              <li key={entry.id} className="staff-row">
+                <div>
+                  <strong>
+                    #{idx + 1} {entry.attendeeName}
+                  </strong>{' '}
+                  <span className="muted">({entry.attendeeEmail})</span>{' '}
+                  <span className="ticket-badge">
+                    {formatTicketLabel(entry.ticketTier, entry.ticketPriceInr)}
+                  </span>
+                  <div className="muted">
+                    Joined:{' '}
+                    {formatSessionTimeInZone(entry.createdAt, session.event.timezone)}
+                    {entry.note ? ` · ${entry.note}` : ''}
+                  </div>
+                </div>
+                <div className="card-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={saving || session.remainingSeats === 0}
+                    onClick={() => handlePromoteWaitlist(entry.id)}
+                  >
+                    Promote
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={saving}
+                    onClick={() => handleRemoveWaitlist(entry.id)}
+                  >
+                    Remove from Waitlist
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {!session.event.isArchived && session.remainingSeats === 0 && (
+          <form className="subpanel form-grid" onSubmit={handleAddWaitlist}>
+            <h3>Add Attendee to Waiting List</h3>
+            <label className="field">
+              <span>Attendee Name</span>
+              <input
+                required
+                value={waitlistName}
+                onChange={(e) => setWaitlistName(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Attendee Email</span>
+              <input
+                type="email"
+                required
+                value={waitlistEmail}
+                onChange={(e) => setWaitlistEmail(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Ticket Tier</span>
+              <select
+                aria-label="Waitlist ticket tier"
+                value={waitlistTier}
+                onChange={(e) => setWaitlistTier(e.target.value as TicketTier)}
+              >
+                {SESSION_TICKETS.map((ticket) => (
+                  <option key={ticket.tier} value={ticket.tier}>
+                    Rs. {ticket.priceInr} — {ticket.label} ({ticket.description})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Note (optional)</span>
+              <input
+                value={waitlistNote}
+                onChange={(e) => setWaitlistNote(e.target.value)}
+              />
+            </label>
+            <div className="form-actions">
+              <button type="submit" className="btn btn-primary" disabled={saving}>
+                {saving ? 'Adding...' : 'Join Waitlist'}
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
 
       {actionError && (
         <div className="inline-error" role="alert">
