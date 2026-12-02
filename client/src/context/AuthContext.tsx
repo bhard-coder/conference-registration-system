@@ -13,14 +13,14 @@ import {
   setStoredToken,
   setUnauthorizedHandler,
 } from '../api/client';
-import type { User } from '../types/domain';
+import type { User, UserRole } from '../types/domain';
 
 interface AuthContextValue {
   user: User | null;
   isLoading: boolean;
   isOrganizer: boolean;
   isStaff: boolean;
-  login: (email: string, password: string) => Promise<User>;
+  login: (email: string, password: string, role?: UserRole) => Promise<User>;
   logout: () => void;
 }
 
@@ -71,10 +71,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string, role?: UserRole) => {
     const res = await apiRequest<{ token: string; user: User }>('/auth/login', {
       method: 'POST',
-      body: { email, password },
+      body: { email, password, ...(role ? { role } : {}) },
       skipAuthRedirect: true,
     });
     setStoredToken(res.token);

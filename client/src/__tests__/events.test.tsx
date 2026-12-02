@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as eventsApi from '../api/events';
@@ -10,7 +10,7 @@ describe('Phase 3 UI — EventsPage', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders events and displays Organizer controls for Organizers', async () => {
+  it('renders events, Organizer controls, and country/timezone select dropdown on create', async () => {
     vi.spyOn(AuthContext, 'useAuth').mockReturnValue({
       user: {
         id: '1',
@@ -55,9 +55,97 @@ describe('Phase 3 UI — EventsPage', () => {
       expect(screen.getByText('Global Summit')).toBeInTheDocument();
     });
 
-    expect(screen.getByRole('button', { name: 'New Event' })).toBeInTheDocument();
+    const newBtn = screen.getByRole('button', { name: 'New Event' });
+    expect(newBtn).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Archive' })).toBeInTheDocument();
+
+    fireEvent.click(newBtn);
+    const tzSelect = screen.getByLabelText('Create event timezone');
+    expect(tzSelect.tagName).toBe('SELECT');
+    expect(
+      screen.getByRole('option', { name: /India — Kolkata/i })
+    ).toBeInTheDocument();
+  });
+
+  it('removes restored event from the Archived list view', async () => {
+    vi.spyOn(AuthContext, 'useAuth').mockReturnValue({
+      user: {
+        id: '1',
+        email: 'org@test.local',
+        name: 'Org',
+        role: 'ORGANIZER',
+        isActive: true,
+        createdAt: '',
+        updatedAt: '',
+      },
+      isLoading: false,
+      isOrganizer: true,
+      isStaff: false,
+      login: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    let archived = true;
+    vi.spyOn(eventsApi, 'listEvents').mockImplementation(async (opts) => {
+      const archivedOnly =
+        typeof opts === 'object' && opts !== null && opts.archivedOnly === true;
+      if (archivedOnly) {
+        return archived
+          ? [
+              {
+                id: 'ev-arch',
+                name: 'Old Summit',
+                description: 'Archived event',
+                timezone: 'Asia/Kolkata',
+                startDate: '2026-05-01',
+                endDate: '2026-05-02',
+                venue: 'Hall B',
+                isArchived: true,
+                archivedAt: '2026-05-10T00:00:00Z',
+                createdAt: '',
+                updatedAt: '',
+                sessionCount: 0,
+              },
+            ]
+          : [];
+      }
+      return [];
+    });
+
+    vi.spyOn(eventsApi, 'restoreEvent').mockImplementation(async () => {
+      archived = false;
+      return {
+        id: 'ev-arch',
+        name: 'Old Summit',
+        description: 'Archived event',
+        timezone: 'Asia/Kolkata',
+        startDate: '2026-05-01',
+        endDate: '2026-05-02',
+        venue: 'Hall B',
+        isArchived: false,
+        archivedAt: null,
+        createdAt: '',
+        updatedAt: '',
+      };
+    });
+
+    render(
+      <MemoryRouter>
+        <EventsPage />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
+    await waitFor(() => {
+      expect(screen.getByText('Old Summit')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    await waitFor(() => {
+      expect(screen.queryByText('Old Summit')).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('No archived events')).toBeInTheDocument();
   });
 
   it('hides Organizer mutation controls for Staff', async () => {

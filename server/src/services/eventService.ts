@@ -78,11 +78,18 @@ function serializeEvent(
 export function createEventService(prisma: AppPrismaClient = getPrisma()) {
   async function listEvents(
     viewer: SafeUser,
-    options: { includeArchived?: boolean } = {}
+    options: { includeArchived?: boolean; archivedOnly?: boolean } = {}
   ): Promise<SerializedEvent[]> {
     if (viewer.role === UserRole.ORGANIZER) {
+      const where =
+        options.archivedOnly === true
+          ? { isArchived: true }
+          : options.includeArchived === true
+            ? {}
+            : { isArchived: false };
+
       const events = await prisma.event.findMany({
-        where: options.includeArchived ? {} : { isArchived: false },
+        where,
         include: { _count: { select: { sessions: true } } },
         orderBy: [{ startDate: 'asc' }, { createdAt: 'desc' }],
       });

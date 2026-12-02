@@ -1,11 +1,11 @@
-import { CapacityAlertState, UserRole } from '@prisma/client';
+import { CapacityAlertState, Prisma, UserRole } from '@prisma/client';
 import {
   assertSessionWithinEventDates,
   formatCalendarDate,
 } from '../domain/dateValidation.js';
 import { getPrisma, type AppPrismaClient } from '../lib/prisma.js';
 import { SAFE_USER_SELECT, type SafeUser } from '../types/auth.js';
-import { ConflictError, ForbiddenError, NotFoundError } from '../utils/errors.js';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../utils/errors.js';
 import { ACTIVE_REGISTRATION_STATUSES, recalculateSessionAlert } from './alertHelper.js';
 
 export interface CreateSessionInput {
@@ -296,11 +296,147 @@ export function createSessionService(prisma: AppPrismaClient = getPrisma()) {
     });
   }
 
+  async function listSessions(
+    viewer: SafeUser,
+    options: { eventId?: string; includeArchived?: boolean } = {}
+  ) {
+    const isStaff = viewer.role === UserRole.STAFF;
+    const includeArchived = !isStaff && options.includeArchived === true;
+
+    const sessions = await prisma.session.findMany({
+      where: {
+        ...(options.eventId ? { eventId: options.eventId } : {}),
+        event: includeArchived ? undefined : { isArchived: false },
+        ...(isStaff
+          ? { staffAssignments: { some: { userId: viewer.id } } }
+          : {}),
+      },
+      include: {
+        event: {
+          select: {
+            id: true,
+            name: true,
+            timezone: true,
+            startDate: true,
+            endDate: true,
+            venue: true,
+            isArchived: true,
+          },
+        },
+        capacityAlert: {
+          select: { state: true, triggeredAt: true, dismissedAt: true },
+        },
+      },
+      orderBy: { startTime: 'asc' },
+    });
+
+    const sessionIds = sessions.map((s) => s.id);
+    const counts =
+      sessionIds.length > 0
+        ? await prisma.registration.groupBy({
+            by: ['sessionId'],
+            where: {
+              sessionId: { in: sessionIds },
+              status: { in: ACTIVE_REGISTRATION_STATUSES },
+            },
+            _count: { _all: true },
+          })
+        : [];
+    const countMap = new Map(counts.map((c) => [c.sessionId, c._count._all]));
+
+    return sessions.map((session) => {
+      const occupiedSeats = countMap.get(session.id) ?? 0;
+      return {
+        id: session.id,
+        eventId: session.eventId,
+        title: session.title,
+        startTime: session.startTime,
+        durationMinutes: session.durationMinutes,
+        location: session.location,
+        capacity: session.capacity,
+        occupiedSeats,
+        remainingSeats: Math.max(0, session.capacity - occupiedSeats),
+        capacityAlert: session.capacityAlert,
+        event: {
+          ...session.event,
+          startDate: formatCalendarDate(session.event.startDate),
+          endDate: formatCalendarDate(session.event.endDate),
+        },
+        createdAt: session.createdAt,
+        updatedAt: session.updatedAt,
+      };
+    });
+  }
+
+  async function assignStaff(
+    sessionId: string,
+    userId: string,
+    assignedById: string
+  ) {
+    const [session, targetUser] = await Promise.all([
+      prisma.session.findUnique({ where: { id: sessionId }, select: { id: true } }),
+      prisma.user.findUnique({ where: { id: userId }, select: SAFE_USER_SELECT }),
+    ]);
+
+    if (!session) {
+      throw new NotFoundError('Session not found');
+    }
+    if (!targetUser) {
+      throw new NotFoundError('User not found');
+    }
+    if (!targetUser.isActive) {
+      throw new BadRequestError('Cannot assign an inactive user to a session');
+    }
+    if (targetUser.role !== UserRole.STAFF) {
+      throw new BadRequestError('Only STAFF users can be assigned to sessions');
+    }
+
+    try {
+      const assignment = await prisma.sessionStaffAssignment.create({
+        data: {
+          sessionId,
+          userId,
+          assignedById,
+        },
+        include: {
+          user: { select: SAFE_USER_SELECT },
+        },
+      });
+      return assignment;
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictError('Staff member is already assigned to this session');
+      }
+      throw error;
+    }
+  }
+
+  async function unassignStaff(sessionId: string, userId: string): Promise<void> {
+    const existing = await prisma.sessionStaffAssignment.findUnique({
+      where: { sessionId_userId: { sessionId, userId } },
+      select: { id: true },
+    });
+
+    if (!existing) {
+      throw new NotFoundError('Staff assignment not found');
+    }
+
+    await prisma.sessionStaffAssignment.delete({
+      where: { id: existing.id },
+    });
+  }
+
   return {
+    listSessions,
     listEventSessions,
     getSessionById,
     createSession,
     updateSession,
     deleteSession,
+    assignStaff,
+    unassignStaff,
   };
 }

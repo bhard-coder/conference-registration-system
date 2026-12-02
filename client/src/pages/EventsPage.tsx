@@ -9,44 +9,50 @@ import {
   updateEvent,
 } from '../api/events';
 import { EmptyState, ErrorState, LoadingState } from '../components/States';
+import { TimezoneSelect, getDefaultTimezone } from '../components/TimezoneSelect';
 import { useAuth } from '../context/AuthContext';
 import type { CreateEventInput, EventItem } from '../types/domain';
 
-const EMPTY_FORM: CreateEventInput = {
-  name: '',
-  description: '',
-  timezone: 'UTC',
-  startDate: '',
-  endDate: '',
-  venue: '',
-};
+function createEmptyForm(): CreateEventInput {
+  return {
+    name: '',
+    description: '',
+    timezone: getDefaultTimezone(),
+    startDate: '',
+    endDate: '',
+    venue: '',
+  };
+}
 
 export function EventsPage() {
   const { isOrganizer } = useAuth();
   const [events, setEvents] = useState<EventItem[]>([]);
-  const [includeArchived, setIncludeArchived] = useState(false);
+  const [viewMode, setViewMode] = useState<'active' | 'archived'>('active');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [showCreateForm, setShowCreateForm] = useState(false);
-  const [createForm, setCreateForm] = useState<CreateEventInput>(EMPTY_FORM);
+  const [createForm, setCreateForm] = useState<CreateEventInput>(createEmptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState<CreateEventInput>(EMPTY_FORM);
+  const [editForm, setEditForm] = useState<CreateEventInput>(createEmptyForm);
   const [saving, setSaving] = useState(false);
 
   const fetchEvents = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const items = await listEvents(isOrganizer && includeArchived);
+      const items =
+        isOrganizer && viewMode === 'archived'
+          ? await listEvents({ archivedOnly: true })
+          : await listEvents();
       setEvents(items);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load events');
     } finally {
       setLoading(false);
     }
-  }, [includeArchived, isOrganizer]);
+  }, [isOrganizer, viewMode]);
 
   useEffect(() => {
     fetchEvents();
@@ -58,9 +64,13 @@ export function EventsPage() {
     setSaving(true);
     try {
       await createEvent(createForm);
-      setCreateForm(EMPTY_FORM);
+      setCreateForm(createEmptyForm());
       setShowCreateForm(false);
-      await fetchEvents();
+      if (viewMode === 'archived') {
+        setViewMode('active');
+      } else {
+        await fetchEvents();
+      }
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Failed to create event');
     } finally {
@@ -114,17 +124,33 @@ export function EventsPage() {
   return (
     <div className="page">
       <div className="page-header">
-        <h1>{isOrganizer ? 'Events' : 'Assigned Events'}</h1>
+        <h1>
+          {isOrganizer
+            ? viewMode === 'archived'
+              ? 'Archived Events'
+              : 'Events'
+            : 'Assigned Events'}
+        </h1>
         {isOrganizer && (
           <div className="header-actions">
-            <label className="checkbox-inline">
-              <input
-                type="checkbox"
-                checked={includeArchived}
-                onChange={(e) => setIncludeArchived(e.target.checked)}
-              />
-              <span>Show archived</span>
-            </label>
+            <div className="role-toggle" role="group" aria-label="Event list filter">
+              <button
+                type="button"
+                className={`btn ${viewMode === 'active' ? 'btn-primary' : 'btn-secondary'}`}
+                aria-pressed={viewMode === 'active'}
+                onClick={() => setViewMode('active')}
+              >
+                Active
+              </button>
+              <button
+                type="button"
+                className={`btn ${viewMode === 'archived' ? 'btn-primary' : 'btn-secondary'}`}
+                aria-pressed={viewMode === 'archived'}
+                onClick={() => setViewMode('archived')}
+              >
+                Archived
+              </button>
+            </div>
             <button
               type="button"
               className="btn btn-primary"
@@ -165,11 +191,11 @@ export function EventsPage() {
             />
           </label>
           <label className="field">
-            <span>Timezone (IANA, e.g. America/New_York)</span>
-            <input
-              required
+            <span>Country / Timezone</span>
+            <TimezoneSelect
+              ariaLabel="Create event timezone"
               value={createForm.timezone}
-              onChange={(e) => setCreateForm({ ...createForm, timezone: e.target.value })}
+              onChange={(timezone) => setCreateForm({ ...createForm, timezone })}
             />
           </label>
           <label className="field">
@@ -229,11 +255,11 @@ export function EventsPage() {
             />
           </label>
           <label className="field">
-            <span>Timezone (IANA)</span>
-            <input
-              required
+            <span>Country / Timezone</span>
+            <TimezoneSelect
+              ariaLabel="Edit event timezone"
               value={editForm.timezone}
-              onChange={(e) => setEditForm({ ...editForm, timezone: e.target.value })}
+              onChange={(timezone) => setEditForm({ ...editForm, timezone })}
             />
           </label>
           <label className="field">
@@ -284,10 +310,14 @@ export function EventsPage() {
         <ErrorState message={error} onRetry={fetchEvents} />
       ) : events.length === 0 ? (
         <EmptyState
-          title="No events found"
+          title={
+            viewMode === 'archived' ? 'No archived events' : 'No events found'
+          }
           description={
             isOrganizer
-              ? 'Create an event to start scheduling sessions.'
+              ? viewMode === 'archived'
+                ? 'Archived events appear here until restored.'
+                : 'Create an event to start scheduling sessions.'
               : 'No assigned events are currently visible.'
           }
         />

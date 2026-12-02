@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { EventDetailPage } from './pages/EventDetailPage';
 import { EventsPage } from './pages/EventsPage';
 import { LoginPage } from './pages/LoginPage';
+import { RegistrationsPage } from './pages/RegistrationsPage';
 
 function PlaceholderView({ title }: { title: string }) {
   return (
@@ -62,7 +63,7 @@ function AppRoutes() {
         path="/registrations"
         element={
           <ProtectedShell>
-            <PlaceholderView title="Registrations" />
+            <RegistrationsPage />
           </ProtectedShell>
         }
       />

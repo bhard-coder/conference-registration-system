@@ -7,10 +7,28 @@ import { getPrisma, type AppPrismaClient } from '../lib/prisma.js';
 import { createAuthenticateMiddleware } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateRequest } from '../middleware/validate.js';
+import { createRegistrationService } from '../services/registrationService.js';
 import { createSessionService } from '../services/sessionService.js';
 
 const sessionIdParamSchema = z.object({
   id: z.string().uuid('Invalid session id'),
+});
+
+const sessionRegParamSchema = z.object({
+  sessionId: z.string().uuid('Invalid session id'),
+});
+
+const staffUnassignParamSchema = z.object({
+  id: z.string().uuid('Invalid session id'),
+  userId: z.string().uuid('Invalid user id'),
+});
+
+const listSessionsQuerySchema = z.object({
+  eventId: z.string().uuid('Invalid event id').optional(),
+  includeArchived: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
 });
 
 const updateSessionBodySchema = z
@@ -25,15 +43,46 @@ const updateSessionBodySchema = z
     message: 'At least one field must be provided for update',
   });
 
+const assignStaffBodySchema = z.object({
+  userId: z.string().uuid('Invalid user id'),
+});
+
+const createRegistrationBodySchema = z.object({
+  attendeeName: z.string().trim().min(1).max(150),
+  attendeeEmail: z.string().trim().email().max(255),
+  note: z.string().trim().max(1000).optional(),
+});
+
 export function createSessionsRouter(
   prisma: AppPrismaClient = getPrisma(),
-  env: Pick<AppEnv, 'JWT_SECRET'> = getEnv()
+  env: Pick<AppEnv, 'JWT_SECRET' | 'RESERVATION_HOLD_MINUTES'> = getEnv()
 ) {
   const router = Router();
   const authenticate = createAuthenticateMiddleware(prisma, env.JWT_SECRET);
   const sessionService = createSessionService(prisma);
+  const registrationService = createRegistrationService(
+    prisma,
+    env.RESERVATION_HOLD_MINUTES
+  );
 
   router.use(authenticate);
+
+  router.get(
+    '/',
+    validateRequest({ query: listSessionsQuerySchema }),
+    async (req, res, next) => {
+      try {
+        const query = req.query as unknown as z.infer<typeof listSessionsQuerySchema>;
+        const sessions = await sessionService.listSessions(req.user!, {
+          eventId: query.eventId,
+          includeArchived: query.includeArchived,
+        });
+        res.json({ sessions });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
 
   router.get(
     '/:id',
@@ -73,6 +122,61 @@ export function createSessionsRouter(
         const { id } = req.params as z.infer<typeof sessionIdParamSchema>;
         await sessionService.deleteSession(id);
         res.status(204).send();
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  router.post(
+    '/:id/staff',
+    requireRole(UserRole.ORGANIZER),
+    validateRequest({ params: sessionIdParamSchema, body: assignStaffBodySchema }),
+    async (req, res, next) => {
+      try {
+        const { id } = req.params as z.infer<typeof sessionIdParamSchema>;
+        const assignment = await sessionService.assignStaff(
+          id,
+          req.body.userId,
+          req.user!.id
+        );
+        res.status(201).json({ assignment });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  router.delete(
+    '/:id/staff/:userId',
+    requireRole(UserRole.ORGANIZER),
+    validateRequest({ params: staffUnassignParamSchema }),
+    async (req, res, next) => {
+      try {
+        const { id, userId } = req.params as z.infer<typeof staffUnassignParamSchema>;
+        await sessionService.unassignStaff(id, userId);
+        res.status(204).send();
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  router.post(
+    '/:sessionId/registrations',
+    validateRequest({
+      params: sessionRegParamSchema,
+      body: createRegistrationBodySchema,
+    }),
+    async (req, res, next) => {
+      try {
+        const { sessionId } = req.params as z.infer<typeof sessionRegParamSchema>;
+        const registration = await registrationService.createRegistration(
+          sessionId,
+          req.body,
+          req.user!
+        );
+        res.status(201).json({ registration });
       } catch (error) {
         next(error);
       }

@@ -30,14 +30,14 @@ This plan follows `AGENTS.md` (TypeScript across frontend and backend, strict cl
 ## Phase 2: Accounts, Authentication & Server-Side RBAC (Req 1)
 
 ### Step 2.1 — Auth & Staff Provisioning API
-- Implement `POST /api/auth/login` (`bcryptjs` verification + JWT) and `GET /api/auth/me`.
-- Ensure no public registration/signup endpoint exists.
+- Implement `POST /api/auth/login` (`bcryptjs` verification + JWT) accepting optional `role` (`'ORGANIZER' | 'STAFF'`): when supplied by the Login UI role toggle, verify `user.role === role` on the server after credential validation and reject mismatches with `403 Forbidden` (never trusting or elevating the client-selected role). Implement `GET /api/auth/me`.
+- Ensure no public registration/signup endpoint exists (Organizers provision Staff accounts; Staff cannot self-register or create accounts).
 - Implement `authenticate` (reloading active `User` from DB) and `requireRole('ORGANIZER')` middleware.
 - Implement Organizer-only user endpoints (`GET /api/users`, `POST /api/users` creating `STAFF` accounts only with bcrypt-hashed passwords, `PATCH /api/users/:id/deactivate` preventing self-deactivation and preventing deactivation of the last active `ORGANIZER` with `409 Conflict`).
-- **Verification**: Integration tests verifying seeded Organizer login, normalized email login, Organizer creating Check-in Staff (`STAFF` only, `passwordHash` never returned), no public signup route (`404`), `409` on deactivating last active Organizer, `401` on invalid/missing token or deactivated user, and `403` when Staff attempts to create users or change roles.
+- **Verification**: Integration tests verifying seeded Organizer login, normalized email login, Login role-toggle verification (`200` on matching role, `403` when an Organizer logs in with `role: 'STAFF'` or Staff logs in with `role: 'ORGANIZER'`), Organizer creating Check-in Staff (`STAFF` only, `passwordHash` never returned), no public signup route (`404`), `409` on deactivating last active Organizer, `401` on invalid/missing token or deactivated user, and `403` when Staff attempts to create users or change roles.
 
 ### Step 2.2 — Frontend Auth & Role-Aware Navigation
-- Implement `LoginPage`, `AuthContext`, protected routes, `UsersPage` (Organizer-only staff creation/deactivation), and role-appropriate navigation shell.
+- Implement `LoginPage` with an **Organizer / Check-in Staff role toggle** wired to `POST /api/auth/login` backend role verification (and no public signup link), `AuthContext`, protected routes, `UsersPage` (Organizer-only staff creation/deactivation), and role-appropriate navigation shell.
 
 ---
 
@@ -67,7 +67,8 @@ This plan follows `AGENTS.md` (TypeScript across frontend and backend, strict cl
 
 ### Step 4.1 — State Machine, Concurrency-Safe Booking & History API
 - Implement pure `registrationStateMachine.ts` (`RESERVED → CONFIRMED → CHECKED_IN`, `RESERVED | CONFIRMED → CANCELLED`, `RESERVED → EXPIRED`; rejecting `RESERVED → CHECKED_IN`, `CHECKED_IN → CANCELLED`, and terminal transitions with descriptive errors).
-- Implement `createRegistration` and `transitionRegistrationStatus` using strict **`Session` → `Registration` → `SessionCapacityAlert`** lock ordering inside `prisma.$transaction`:
+- Implement `createRegistration` (`POST /api/sessions/:sessionId/registrations`) and `transitionRegistrationStatus` using strict **`Session` → `Registration` → `SessionCapacityAlert`** lock ordering inside `prisma.$transaction`:
+  - **Both Organizers and assigned Check-in Staff** can register attendees, subject to server-enforced session access (`SessionStaffAssignment` + non-archived parent event check; `403` for unassigned Staff) and `Session`-locked capacity enforcement (`409` when full).
   - `createRegistration` stamps `expiresAt = reservedAt + RESERVATION_HOLD_MINUTES`, rejects active email duplicates (`409`) while allowing re-registration after `CANCELLED`/`EXPIRED`, checks capacity (`409`), writes `CREATED` history, and recalculates alert state.
   - `confirm` rejects `RESERVED` registrations whose `expiresAt <= NOW()` (`409`).
   - `cancel` writes `STATUS_CHANGE` history and recalculates alert state (clearing `ACTIVE`/`DISMISSED` → `NONE` if `occupied < capacity`).

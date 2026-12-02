@@ -28,6 +28,10 @@ const listEventsQuerySchema = z.object({
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
     .optional(),
+  archivedOnly: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
 });
 
 const createEventBodySchema = z.object({
@@ -79,6 +83,7 @@ export function createEventsRouter(
         const query = req.query as unknown as z.infer<typeof listEventsQuerySchema>;
         const events = await eventService.listEvents(req.user!, {
           includeArchived: query.includeArchived,
+          archivedOnly: query.archivedOnly,
         });
         res.json({ events });
       } catch (error) {

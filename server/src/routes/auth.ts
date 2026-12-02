@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { UserRole } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import jwt, { type SignOptions } from 'jsonwebtoken';
 import { z } from 'zod';
@@ -7,11 +8,12 @@ import { getPrisma, type AppPrismaClient } from '../lib/prisma.js';
 import { createAuthenticateMiddleware } from '../middleware/authenticate.js';
 import { validateRequest } from '../middleware/validate.js';
 import { normalizeEmail } from '../utils/email.js';
-import { UnauthorizedError } from '../utils/errors.js';
+import { ForbiddenError, UnauthorizedError } from '../utils/errors.js';
 
 const loginSchema = z.object({
   email: z.string().trim().email(),
   password: z.string().min(1),
+  role: z.enum([UserRole.ORGANIZER, UserRole.STAFF]).optional(),
 });
 
 export function createAuthRouter(
@@ -28,6 +30,7 @@ export function createAuthRouter(
       try {
         const email = normalizeEmail(req.body.email);
         const password = req.body.password as string;
+        const requestedRole = req.body.role as UserRole | undefined;
 
         const user = await prisma.user.findUnique({
           where: { email },
@@ -50,6 +53,12 @@ export function createAuthRouter(
         const isValid = await bcrypt.compare(password, user.passwordHash);
         if (!isValid) {
           throw new UnauthorizedError('Invalid email or password');
+        }
+
+        if (requestedRole !== undefined && user.role !== requestedRole) {
+          throw new ForbiddenError(
+            `This account is not registered as ${requestedRole}`
+          );
         }
 
         const token = jwt.sign(

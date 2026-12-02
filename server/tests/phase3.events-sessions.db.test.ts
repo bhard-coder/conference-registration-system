@@ -173,12 +173,26 @@ describe('Phase 3 DB Integration — Events, Sessions, Timezones, Capacity & RBA
       .set('Authorization', `Bearer ${orgToken}`);
     expect(withArchived.body.events.some((e: { id: string }) => e.id === eventId)).toBe(true);
 
-    // Restore makes event visible again
+    const archivedOnly = await request(app)
+      .get('/api/events?archivedOnly=true')
+      .set('Authorization', `Bearer ${orgToken}`);
+    expect(archivedOnly.status).toBe(200);
+    expect(archivedOnly.body.events.some((e: { id: string }) => e.id === eventId)).toBe(true);
+    expect(archivedOnly.body.events.every((e: { isArchived: boolean }) => e.isArchived)).toBe(true);
+
+    // Restore makes event visible in default list and removes it from archivedOnly list
     const restoreRes = await request(app)
       .patch(`/api/events/${eventId}/restore`)
       .set('Authorization', `Bearer ${orgToken}`);
     expect(restoreRes.status).toBe(200);
     expect(restoreRes.body.event.isArchived).toBe(false);
+
+    const archivedOnlyAfterRestore = await request(app)
+      .get('/api/events?archivedOnly=true')
+      .set('Authorization', `Bearer ${orgToken}`);
+    expect(
+      archivedOnlyAfterRestore.body.events.some((e: { id: string }) => e.id === eventId)
+    ).toBe(false);
   });
 
   it('enforces Session date boundaries, capacity reduction guard, deletion guard, and Staff assignment scoping', async () => {

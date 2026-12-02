@@ -3,17 +3,23 @@ import { Link, useParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import {
   archiveEvent,
+  assignStaffToSession,
   createSession,
   deleteSession,
   getEventById,
+  getSessionById,
+  listStaffUsers,
   restoreEvent,
+  unassignStaffFromSession,
   updateEvent,
   updateSession,
 } from '../api/events';
+import { createRegistration } from '../api/registrations';
 import { CapacityMeter } from '../components/CapacityMeter';
 import { EmptyState, ErrorState, LoadingState } from '../components/States';
+import { TimezoneSelect } from '../components/TimezoneSelect';
 import { useAuth } from '../context/AuthContext';
-import type { EventDetail, SessionItem } from '../types/domain';
+import type { EventDetail, SessionItem, User } from '../types/domain';
 import {
   formatSessionTimeInZone,
   isoToZonedDateTimeInput,
@@ -22,6 +28,7 @@ import {
 
 interface SessionFormState {
   title: string;
+  timezone: string;
   startTimeLocal: string;
   durationMinutes: string;
   location: string;
@@ -30,6 +37,7 @@ interface SessionFormState {
 
 const EMPTY_SESSION_FORM: SessionFormState = {
   title: '',
+  timezone: 'UTC',
   startTimeLocal: '',
   durationMinutes: '60',
   location: '',
@@ -43,6 +51,7 @@ export function EventDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   const [editingEvent, setEditingEvent] = useState(false);
   const [eventForm, setEventForm] = useState({
@@ -59,6 +68,16 @@ export function EventDetailPage() {
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editSessionForm, setEditSessionForm] =
     useState<SessionFormState>(EMPTY_SESSION_FORM);
+
+  const [registerSessionId, setRegisterSessionId] = useState<string | null>(null);
+  const [regName, setRegName] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+
+  const [staffSessionId, setStaffSessionId] = useState<string | null>(null);
+  const [assignedStaff, setAssignedStaff] = useState<User[]>([]);
+  const [allStaff, setAllStaff] = useState<User[]>([]);
+  const [selectedStaffId, setSelectedStaffId] = useState('');
+
   const [saving, setSaving] = useState(false);
 
   const fetchEvent = useCallback(async () => {
@@ -76,6 +95,10 @@ export function EventDetailPage() {
         endDate: detail.endDate,
         venue: detail.venue,
       });
+      setSessionForm((prev) => ({
+        ...prev,
+        timezone: prev.startTimeLocal ? prev.timezone : detail.timezone,
+      }));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load event');
     } finally {
@@ -91,6 +114,7 @@ export function EventDetailPage() {
     e.preventDefault();
     if (!event) return;
     setActionError(null);
+    setActionMessage(null);
     setSaving(true);
     try {
       await updateEvent(event.id, eventForm);
@@ -106,6 +130,7 @@ export function EventDetailPage() {
   async function handleArchiveToggle() {
     if (!event) return;
     setActionError(null);
+    setActionMessage(null);
     try {
       if (event.isArchived) {
         await restoreEvent(event.id);
@@ -122,11 +147,12 @@ export function EventDetailPage() {
     e.preventDefault();
     if (!event) return;
     setActionError(null);
+    setActionMessage(null);
     setSaving(true);
     try {
       const startTime = zonedDateTimeInputToIso(
         sessionForm.startTimeLocal,
-        event.timezone
+        sessionForm.timezone || event.timezone
       );
       await createSession(event.id, {
         title: sessionForm.title,
@@ -135,7 +161,7 @@ export function EventDetailPage() {
         location: sessionForm.location,
         capacity: Number(sessionForm.capacity),
       });
-      setSessionForm(EMPTY_SESSION_FORM);
+      setSessionForm({ ...EMPTY_SESSION_FORM, timezone: event.timezone });
       setShowCreateSession(false);
       await fetchEvent();
     } catch (err) {
@@ -154,9 +180,11 @@ export function EventDetailPage() {
   function startEditSession(session: SessionItem) {
     if (!event) return;
     setActionError(null);
+    setActionMessage(null);
     setEditingSessionId(session.id);
     setEditSessionForm({
       title: session.title,
+      timezone: event.timezone,
       startTimeLocal: isoToZonedDateTimeInput(session.startTime, event.timezone),
       durationMinutes: String(session.durationMinutes),
       location: session.location,
@@ -168,11 +196,12 @@ export function EventDetailPage() {
     e.preventDefault();
     if (!event || !editingSessionId) return;
     setActionError(null);
+    setActionMessage(null);
     setSaving(true);
     try {
       const startTime = zonedDateTimeInputToIso(
         editSessionForm.startTimeLocal,
-        event.timezone
+        editSessionForm.timezone || event.timezone
       );
       await updateSession(editingSessionId, {
         title: editSessionForm.title,
@@ -198,11 +227,82 @@ export function EventDetailPage() {
 
   async function handleDeleteSession(sessionId: string) {
     setActionError(null);
+    setActionMessage(null);
     try {
       await deleteSession(sessionId);
       await fetchEvent();
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Failed to delete session');
+    }
+  }
+
+  async function handleRegisterSubmit(e: FormEvent, sessionId: string) {
+    e.preventDefault();
+    setActionError(null);
+    setActionMessage(null);
+    setSaving(true);
+    try {
+      await createRegistration(sessionId, {
+        attendeeName: regName,
+        attendeeEmail: regEmail,
+      });
+      setRegName('');
+      setRegEmail('');
+      setRegisterSessionId(null);
+      setActionMessage('Attendee registered as Reserved.');
+      await fetchEvent();
+    } catch (err) {
+      setActionError(
+        err instanceof ApiError ? err.message : 'Failed to register attendee'
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function openStaffPanel(sessionId: string) {
+    setActionError(null);
+    setActionMessage(null);
+    if (staffSessionId === sessionId) {
+      setStaffSessionId(null);
+      return;
+    }
+    try {
+      const [detail, staffList] = await Promise.all([
+        getSessionById(sessionId),
+        listStaffUsers(),
+      ]);
+      setAssignedStaff(detail.assignedStaff);
+      setAllStaff(staffList);
+      setSelectedStaffId(staffList[0]?.id ?? '');
+      setStaffSessionId(sessionId);
+    } catch (err) {
+      setActionError(
+        err instanceof ApiError ? err.message : 'Failed to load staff assignments'
+      );
+    }
+  }
+
+  async function handleAssignStaff(sessionId: string) {
+    if (!selectedStaffId) return;
+    setActionError(null);
+    try {
+      await assignStaffToSession(sessionId, selectedStaffId);
+      const detail = await getSessionById(sessionId);
+      setAssignedStaff(detail.assignedStaff);
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Failed to assign staff');
+    }
+  }
+
+  async function handleUnassignStaff(sessionId: string, userId: string) {
+    setActionError(null);
+    try {
+      await unassignStaffFromSession(sessionId, userId);
+      const detail = await getSessionById(sessionId);
+      setAssignedStaff(detail.assignedStaff);
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Failed to remove staff');
     }
   }
 
@@ -251,6 +351,7 @@ export function EventDetailPage() {
               className="btn btn-primary"
               onClick={() => {
                 setActionError(null);
+                setSessionForm((prev) => ({ ...prev, timezone: event.timezone }));
                 setShowCreateSession((prev) => !prev);
               }}
             >
@@ -265,6 +366,11 @@ export function EventDetailPage() {
       {actionError && (
         <div className="inline-error" role="alert">
           {actionError}
+        </div>
+      )}
+      {actionMessage && (
+        <div className="inline-success" role="status">
+          {actionMessage}
         </div>
       )}
 
@@ -288,11 +394,11 @@ export function EventDetailPage() {
             />
           </label>
           <label className="field">
-            <span>Timezone (IANA)</span>
-            <input
-              required
+            <span>Country / Timezone</span>
+            <TimezoneSelect
+              ariaLabel="Edit event timezone"
               value={eventForm.timezone}
-              onChange={(e) => setEventForm({ ...eventForm, timezone: e.target.value })}
+              onChange={(timezone) => setEventForm({ ...eventForm, timezone })}
             />
           </label>
           <label className="field">
@@ -334,7 +440,7 @@ export function EventDetailPage() {
 
       {isOrganizer && showCreateSession && (
         <form className="card form-grid" onSubmit={handleCreateSession}>
-          <h2>Create Session (times in {event.timezone})</h2>
+          <h2>Create Session</h2>
           <label className="field">
             <span>Title</span>
             <input
@@ -344,7 +450,15 @@ export function EventDetailPage() {
             />
           </label>
           <label className="field">
-            <span>Start Time ({event.timezone})</span>
+            <span>Country / Timezone</span>
+            <TimezoneSelect
+              ariaLabel="Create session timezone"
+              value={sessionForm.timezone}
+              onChange={(timezone) => setSessionForm({ ...sessionForm, timezone })}
+            />
+          </label>
+          <label className="field">
+            <span>Start Time ({sessionForm.timezone})</span>
             <input
               type="datetime-local"
               required
@@ -399,7 +513,7 @@ export function EventDetailPage() {
 
       {isOrganizer && editingSessionId && (
         <form className="card form-grid" onSubmit={handleEditSession}>
-          <h2>Edit Session (times in {event.timezone})</h2>
+          <h2>Edit Session</h2>
           <label className="field">
             <span>Title</span>
             <input
@@ -411,7 +525,17 @@ export function EventDetailPage() {
             />
           </label>
           <label className="field">
-            <span>Start Time ({event.timezone})</span>
+            <span>Country / Timezone</span>
+            <TimezoneSelect
+              ariaLabel="Edit session timezone"
+              value={editSessionForm.timezone}
+              onChange={(timezone) =>
+                setEditSessionForm({ ...editSessionForm, timezone })
+              }
+            />
+          </label>
+          <label className="field">
+            <span>Start Time ({editSessionForm.timezone})</span>
             <input
               type="datetime-local"
               required
@@ -501,25 +625,126 @@ export function EventDetailPage() {
                       capacity={session.capacity}
                     />
                   </div>
-                  {isOrganizer && (
-                    <div className="card-actions">
+                  <div className="card-actions">
+                    {!event.isArchived && (
                       <button
                         type="button"
-                        className="btn btn-secondary"
-                        onClick={() => startEditSession(session)}
+                        className="btn btn-primary"
+                        disabled={session.remainingSeats === 0}
+                        onClick={() => {
+                          setActionError(null);
+                          setRegisterSessionId(
+                            registerSessionId === session.id ? null : session.id
+                          );
+                        }}
                       >
-                        Edit
+                        {registerSessionId === session.id ? 'Close' : 'Register'}
                       </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => handleDeleteSession(session.id)}
-                      >
-                        Delete
+                    )}
+                    {isOrganizer && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => openStaffPanel(session.id)}
+                        >
+                          Staff
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => startEditSession(session)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => handleDeleteSession(session.id)}
+                        >
+                          Delete
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {registerSessionId === session.id && (
+                  <form
+                    className="subpanel form-grid"
+                    onSubmit={(e) => handleRegisterSubmit(e, session.id)}
+                  >
+                    <label className="field">
+                      <span>Attendee Name</span>
+                      <input
+                        required
+                        value={regName}
+                        onChange={(e) => setRegName(e.target.value)}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Attendee Email</span>
+                      <input
+                        type="email"
+                        required
+                        value={regEmail}
+                        onChange={(e) => setRegEmail(e.target.value)}
+                      />
+                    </label>
+                    <div className="form-actions">
+                      <button type="submit" className="btn btn-primary" disabled={saving}>
+                        {saving ? 'Booking...' : 'Reserve Seat'}
                       </button>
                     </div>
-                  )}
-                </div>
+                  </form>
+                )}
+
+                {isOrganizer && staffSessionId === session.id && (
+                  <div className="subpanel">
+                    <h4>Assigned Check-in Staff</h4>
+                    {assignedStaff.length === 0 ? (
+                      <p className="muted">No staff assigned yet.</p>
+                    ) : (
+                      <ul className="staff-list">
+                        {assignedStaff.map((staff) => (
+                          <li key={staff.id} className="staff-row">
+                            <span>
+                              {staff.name} ({staff.email})
+                            </span>
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              onClick={() => handleUnassignStaff(session.id, staff.id)}
+                            >
+                              Remove
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {allStaff.length > 0 && (
+                      <div className="header-actions">
+                        <select
+                          value={selectedStaffId}
+                          onChange={(e) => setSelectedStaffId(e.target.value)}
+                        >
+                          {allStaff.map((staff) => (
+                            <option key={staff.id} value={staff.id}>
+                              {staff.name} ({staff.email})
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => handleAssignStaff(session.id)}
+                        >
+                          Assign Staff
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </article>
             ))}
           </div>

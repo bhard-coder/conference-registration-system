@@ -7,6 +7,7 @@ import { errorHandler } from './middleware/errorHandler.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createEventsRouter } from './routes/events.js';
 import { createHealthRouter } from './routes/health.js';
+import { createRegistrationsRouter } from './routes/registrations.js';
 import { createSessionsRouter } from './routes/sessions.js';
 import { createUsersRouter } from './routes/users.js';
 import { NotFoundError } from './utils/errors.js';
@@ -30,6 +31,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api/users', createUsersRouter(prisma, env));
   app.use('/api/events', createEventsRouter(prisma, env));
   app.use('/api/sessions', createSessionsRouter(prisma, env));
+  app.use('/api/registrations', createRegistrationsRouter(prisma, env));
 
   app.use((_req, _res, next) => {
     next(new NotFoundError('Endpoint not found'));

@@ -277,7 +277,8 @@ Included directly in the initial Prisma SQL migration:
 ## 5. Approved Technical Designs
 
 ### 5.1 Account Provisioning, Email Normalization & Password Security
-- **No public registration**: There is no self-service signup endpoint (`/api/auth/register` does not exist).
+- **No public registration**: There is no self-service signup endpoint (`/api/auth/register` does not exist). Organizers provision Staff accounts; Staff cannot create accounts or change roles.
+- **Login role toggle with backend role verification**: `POST /api/auth/login` accepts `{ email, password, role? }`. After authenticating email/password and confirming `isActive`, if `role` (`'ORGANIZER' | 'STAFF'`) is provided by the Login UI role toggle, the server verifies `user.role === role` and rejects any mismatch with `403 Forbidden` (never trusting or elevating the client-selected role).
 - **Initial Organizer seed**: `prisma/seed.ts` idempotently seeds an initial `ORGANIZER` account (`SEED_ORGANIZER_EMAIL` and `SEED_ORGANIZER_PASSWORD` from environment configuration; production deployments must supply strong secrets via environment variables).
 - **Staff account creation & Organizer protection**:
   - Only authenticated `ORGANIZER` users can call `POST /api/users` to create **`STAFF` (Check-in Staff)** accounts; `POST /api/users` strictly enforces `role: 'STAFF'` and cannot grant `ORGANIZER` privileges.
@@ -414,7 +415,7 @@ All endpoints under `/api` (except `/api/health` and `/api/auth/login`) require 
 
 ### Health & Authentication
 - `GET /api/health` — Public health check.
-- `POST /api/auth/login` — Public. Authenticate with `{ email, password }`; returns `{ token, user }`.
+- `POST /api/auth/login` — Public. Authenticate with `{ email, password, role? }`; if `role` is provided by the Login UI toggle, verifies `user.role === role` (`403 Forbidden` on mismatch) and returns `{ token, user }`.
 - `GET /api/auth/me` — Authenticated. Returns current user profile & role.
 
 ### Users (Organizer Only)
