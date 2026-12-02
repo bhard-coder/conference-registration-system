@@ -81,5 +81,19 @@ export function createUsersRouter(
     }
   );
 
+  router.patch(
+    '/:id/activate',
+    validateRequest({ params: userIdParamsSchema }),
+    async (req, res, next) => {
+      try {
+        const { id } = req.params as z.infer<typeof userIdParamsSchema>;
+        const user = await userService.activateUser(id);
+        res.json({ user });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
   return router;
 }

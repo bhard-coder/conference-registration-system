@@ -21,6 +21,7 @@ import { TimezoneSelect } from '../components/TimezoneSelect';
 import { useAuth } from '../context/AuthContext';
 import type { EventDetail, SessionItem, User } from '../types/domain';
 import {
+  formatCalendarDate,
   formatSessionTimeInZone,
   isoToZonedDateTimeInput,
   zonedDateTimeInputToIso,
@@ -33,6 +34,7 @@ interface SessionFormState {
   durationMinutes: string;
   location: string;
   capacity: string;
+  reservationHoldMinutes: string;
 }
 
 const EMPTY_SESSION_FORM: SessionFormState = {
@@ -42,6 +44,7 @@ const EMPTY_SESSION_FORM: SessionFormState = {
   durationMinutes: '60',
   location: '',
   capacity: '30',
+  reservationHoldMinutes: '',
 };
 
 export function EventDetailPage() {
@@ -160,6 +163,10 @@ export function EventDetailPage() {
         durationMinutes: Number(sessionForm.durationMinutes),
         location: sessionForm.location,
         capacity: Number(sessionForm.capacity),
+        reservationHoldMinutes:
+          sessionForm.reservationHoldMinutes.trim() !== ''
+            ? Number(sessionForm.reservationHoldMinutes)
+            : null,
       });
       setSessionForm({ ...EMPTY_SESSION_FORM, timezone: event.timezone });
       setShowCreateSession(false);
@@ -189,6 +196,10 @@ export function EventDetailPage() {
       durationMinutes: String(session.durationMinutes),
       location: session.location,
       capacity: String(session.capacity),
+      reservationHoldMinutes:
+        session.reservationHoldMinutes != null
+          ? String(session.reservationHoldMinutes)
+          : '',
     });
   }
 
@@ -209,6 +220,10 @@ export function EventDetailPage() {
         durationMinutes: Number(editSessionForm.durationMinutes),
         location: editSessionForm.location,
         capacity: Number(editSessionForm.capacity),
+        reservationHoldMinutes:
+          editSessionForm.reservationHoldMinutes.trim() !== ''
+            ? Number(editSessionForm.reservationHoldMinutes)
+            : null,
       });
       setEditingSessionId(null);
       await fetchEvent();
@@ -250,6 +265,7 @@ export function EventDetailPage() {
       setRegEmail('');
       setRegisterSessionId(null);
       setActionMessage('Attendee registered as Reserved.');
+      window.dispatchEvent(new Event('alerts-updated'));
       await fetchEvent();
     } catch (err) {
       setActionError(
@@ -326,7 +342,8 @@ export function EventDetailPage() {
             {event.isArchived && <span className="archived-tag">Archived</span>}
           </h1>
           <p className="muted">
-            {event.venue} · {event.startDate} to {event.endDate} ({event.timezone})
+            {event.venue} · {formatCalendarDate(event.startDate)} to{' '}
+            {formatCalendarDate(event.endDate)} ({event.timezone})
           </p>
         </div>
 
@@ -503,6 +520,22 @@ export function EventDetailPage() {
               }
             />
           </label>
+          <label className="field">
+            <span>Reservation Hold (minutes, optional)</span>
+            <input
+              type="number"
+              min={1}
+              max={10080}
+              placeholder="Default (30 min)"
+              value={sessionForm.reservationHoldMinutes}
+              onChange={(e) =>
+                setSessionForm({
+                  ...sessionForm,
+                  reservationHoldMinutes: e.target.value,
+                })
+              }
+            />
+          </label>
           <div className="form-actions">
             <button type="submit" className="btn btn-primary" disabled={saving}>
               {saving ? 'Creating...' : 'Create Session'}
@@ -583,6 +616,22 @@ export function EventDetailPage() {
               }
             />
           </label>
+          <label className="field">
+            <span>Reservation Hold (minutes, optional)</span>
+            <input
+              type="number"
+              min={1}
+              max={10080}
+              placeholder="Default (30 min)"
+              value={editSessionForm.reservationHoldMinutes}
+              onChange={(e) =>
+                setEditSessionForm({
+                  ...editSessionForm,
+                  reservationHoldMinutes: e.target.value,
+                })
+              }
+            />
+          </label>
           <div className="form-actions">
             <button
               type="button"
@@ -615,10 +664,16 @@ export function EventDetailPage() {
               <article key={session.id} className="card session-card">
                 <div className="event-card-main">
                   <div className="session-info">
-                    <h3>{session.title}</h3>
+                    <h3>
+                      <Link to={`/sessions/${session.id}`}>{session.title}</Link>
+                    </h3>
                     <p className="muted">
                       {formatSessionTimeInZone(session.startTime, event.timezone)} ·{' '}
-                      {session.durationMinutes} min · {session.location}
+                      {session.durationMinutes} min · {session.location} · Hold:{' '}
+                      {session.effectiveReservationHoldMinutes ??
+                        session.reservationHoldMinutes ??
+                        30}{' '}
+                      min
                     </p>
                     <CapacityMeter
                       occupied={session.occupiedSeats}
@@ -626,6 +681,9 @@ export function EventDetailPage() {
                     />
                   </div>
                   <div className="card-actions">
+                    <Link className="btn btn-secondary" to={`/sessions/${session.id}`}>
+                      Details
+                    </Link>
                     {!event.isArchived && (
                       <button
                         type="button"

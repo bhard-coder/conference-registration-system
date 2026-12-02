@@ -46,9 +46,15 @@ export function createRegistrationService(
 
     return prisma.$transaction(async (tx) => {
       const lockedSessions = await tx.$queryRaw<
-        Array<{ id: string; capacity: number; eventId: string; isArchived: boolean }>
+        Array<{
+          id: string;
+          capacity: number;
+          reservationHoldMinutes: number | null;
+          eventId: string;
+          isArchived: boolean;
+        }>
       >`
-        SELECT s.id, s.capacity, s."eventId", e."isArchived"
+        SELECT s.id, s.capacity, s."reservationHoldMinutes", s."eventId", e."isArchived"
         FROM "Session" s
         JOIN "Event" e ON e.id = s."eventId"
         WHERE s.id = ${sessionId}::uuid
@@ -104,7 +110,8 @@ export function createRegistrationService(
       }
 
       const now = new Date();
-      const expiresAt = new Date(now.getTime() + holdMinutes * 60_000);
+      const effectiveHoldMinutes = session.reservationHoldMinutes ?? holdMinutes;
+      const expiresAt = new Date(now.getTime() + effectiveHoldMinutes * 60_000);
 
       let registration;
       try {
@@ -318,7 +325,7 @@ export function createRegistrationService(
             ]
           : [{ reservedAt: sortOrder }];
 
-    const [items, totalItems] = await Promise.all([
+    const [items, totalItems] = await prisma.$transaction([
       prisma.registration.findMany({
         where,
         orderBy,

@@ -44,9 +44,15 @@ export function AppShell({
             <NavLink to="/" end onClick={() => setMenuOpen(false)}>
               Dashboard
             </NavLink>
-            <NavLink to="/events" onClick={() => setMenuOpen(false)}>
-              {isOrganizer ? 'Events' : 'Assigned Sessions'}
-            </NavLink>
+            {isOrganizer ? (
+              <NavLink to="/events" onClick={() => setMenuOpen(false)}>
+                Events
+              </NavLink>
+            ) : (
+              <NavLink to="/sessions" onClick={() => setMenuOpen(false)}>
+                Assigned Sessions
+              </NavLink>
+            )}
             <NavLink to="/registrations" onClick={() => setMenuOpen(false)}>
               Registrations
             </NavLink>

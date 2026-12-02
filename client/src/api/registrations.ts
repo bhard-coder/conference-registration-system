@@ -1,5 +1,6 @@
-import { apiRequest } from './client';
+import { ApiError, apiRequest, getStoredToken } from './client';
 import type {
+  CsvImportResult,
   PaginatedRegistrations,
   RegistrationHistoryEntry,
   RegistrationItem,
@@ -111,4 +112,48 @@ export async function addRegistrationNote(
     }
   );
   return data.entry;
+}
+
+export async function importSessionCsv(
+  sessionId: string,
+  file: File
+): Promise<CsvImportResult> {
+  const formData = new FormData();
+  formData.append('file', file);
+  return apiRequest<CsvImportResult>(
+    `/sessions/${sessionId}/registrations/import`,
+    {
+      method: 'POST',
+      body: formData,
+    }
+  );
+}
+
+export async function exportSessionCsv(sessionId: string): Promise<void> {
+  const baseUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/api';
+  const token = getStoredToken();
+  const response = await fetch(
+    `${baseUrl}/sessions/${sessionId}/registrations/export`,
+    {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    }
+  );
+
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      'EXPORT_ERROR',
+      `Failed to export CSV (status ${response.status})`
+    );
+  }
+
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `session-${sessionId}-checkin-sheet.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }

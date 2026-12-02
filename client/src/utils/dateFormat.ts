@@ -1,14 +1,8 @@
-function getZonedParts(date: Date, timezone: string): Record<string, string> {
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  });
+function extractDateTimeParts(
+  date: Date,
+  options: Intl.DateTimeFormatOptions
+): Record<string, string> {
+  const formatter = new Intl.DateTimeFormat('en-US', options);
   const parts: Record<string, string> = {};
   for (const part of formatter.formatToParts(date)) {
     if (part.type !== 'literal') {
@@ -18,23 +12,79 @@ function getZonedParts(date: Date, timezone: string): Record<string, string> {
   return parts;
 }
 
+function getZonedParts(date: Date, timezone: string): Record<string, string> {
+  return extractDateTimeParts(date, {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+}
+
+function formatUtcDateTimeFallback(date: Date): string {
+  const dd = String(date.getUTCDate()).padStart(2, '0');
+  const mm = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = String(date.getUTCFullYear());
+  const hh = String(date.getUTCHours()).padStart(2, '0');
+  const min = String(date.getUTCMinutes()).padStart(2, '0');
+  return `${dd}-${mm}-${yyyy}, ${hh}:${min} UTC`;
+}
+
+export function formatCalendarDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  if (!match) {
+    return value;
+  }
+  const [, year, month, day] = match;
+  return `${day}-${month}-${year}`;
+}
+
 export function formatSessionTimeInZone(isoString: string, timezone: string): string {
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) {
     return isoString;
   }
   try {
-    return new Intl.DateTimeFormat('en-US', {
+    const p = extractDateTimeParts(date, {
       timeZone: timezone,
       year: 'numeric',
-      month: 'short',
+      month: '2-digit',
       day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
+      hour12: true,
       timeZoneName: 'short',
-    }).format(date);
+    });
+    const period = p.dayPeriod ? ` ${p.dayPeriod}` : '';
+    const tz = p.timeZoneName ? ` ${p.timeZoneName}` : '';
+    return `${p.day}-${p.month}-${p.year}, ${p.hour}:${p.minute}${period}${tz}`;
   } catch {
-    return date.toISOString();
+    return formatUtcDateTimeFallback(date);
+  }
+}
+
+export function formatLocalDateTime(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) {
+    return isoString;
+  }
+  try {
+    const p = extractDateTimeParts(date, {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+    const period = p.dayPeriod ? ` ${p.dayPeriod}` : '';
+    return `${p.day}-${p.month}-${p.year}, ${p.hour}:${p.minute}${period}`;
+  } catch {
+    return formatUtcDateTimeFallback(date);
   }
 }
 

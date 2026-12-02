@@ -1,4 +1,5 @@
 import { CapacityAlertState, Prisma, UserRole } from '@prisma/client';
+import { getEnv } from '../config/env.js';
 import {
   assertSessionWithinEventDates,
   formatCalendarDate,
@@ -14,6 +15,7 @@ export interface CreateSessionInput {
   durationMinutes: number;
   location: string;
   capacity: number;
+  reservationHoldMinutes?: number | null;
 }
 
 export interface UpdateSessionInput {
@@ -22,9 +24,13 @@ export interface UpdateSessionInput {
   durationMinutes?: number;
   location?: string;
   capacity?: number;
+  reservationHoldMinutes?: number | null;
 }
 
-export function createSessionService(prisma: AppPrismaClient = getPrisma()) {
+export function createSessionService(
+  prisma: AppPrismaClient = getPrisma(),
+  defaultHoldMinutes: number = getEnv().RESERVATION_HOLD_MINUTES
+) {
   async function listEventSessions(eventId: string, viewer: SafeUser) {
     const event = await prisma.event.findUnique({
       where: { id: eventId },
@@ -82,6 +88,9 @@ export function createSessionService(prisma: AppPrismaClient = getPrisma()) {
         durationMinutes: session.durationMinutes,
         location: session.location,
         capacity: session.capacity,
+        reservationHoldMinutes: session.reservationHoldMinutes,
+        effectiveReservationHoldMinutes:
+          session.reservationHoldMinutes ?? defaultHoldMinutes,
         occupiedSeats,
         remainingSeats: Math.max(0, session.capacity - occupiedSeats),
         capacityAlert: session.capacityAlert,
@@ -134,6 +143,9 @@ export function createSessionService(prisma: AppPrismaClient = getPrisma()) {
       durationMinutes: session.durationMinutes,
       location: session.location,
       capacity: session.capacity,
+      reservationHoldMinutes: session.reservationHoldMinutes,
+      effectiveReservationHoldMinutes:
+        session.reservationHoldMinutes ?? defaultHoldMinutes,
       occupiedSeats,
       remainingSeats: Math.max(0, session.capacity - occupiedSeats),
       capacityAlert: session.capacityAlert,
@@ -173,6 +185,7 @@ export function createSessionService(prisma: AppPrismaClient = getPrisma()) {
           durationMinutes: input.durationMinutes,
           location: input.location.trim(),
           capacity: input.capacity,
+          reservationHoldMinutes: input.reservationHoldMinutes ?? null,
         },
       });
 
@@ -186,6 +199,8 @@ export function createSessionService(prisma: AppPrismaClient = getPrisma()) {
 
       return {
         ...session,
+        effectiveReservationHoldMinutes:
+          session.reservationHoldMinutes ?? defaultHoldMinutes,
         occupiedSeats: 0,
         remainingSeats: session.capacity,
         capacityAlert,
@@ -251,6 +266,9 @@ export function createSessionService(prisma: AppPrismaClient = getPrisma()) {
           durationMinutes: nextDuration,
           ...(input.location !== undefined ? { location: input.location.trim() } : {}),
           capacity: nextCapacity,
+          ...(input.reservationHoldMinutes !== undefined
+            ? { reservationHoldMinutes: input.reservationHoldMinutes }
+            : {}),
         },
       });
 
@@ -263,6 +281,8 @@ export function createSessionService(prisma: AppPrismaClient = getPrisma()) {
 
       return {
         ...updated,
+        effectiveReservationHoldMinutes:
+          updated.reservationHoldMinutes ?? defaultHoldMinutes,
         occupiedSeats,
         remainingSeats: Math.max(0, nextCapacity - occupiedSeats),
         capacityAlert,
@@ -354,6 +374,9 @@ export function createSessionService(prisma: AppPrismaClient = getPrisma()) {
         durationMinutes: session.durationMinutes,
         location: session.location,
         capacity: session.capacity,
+        reservationHoldMinutes: session.reservationHoldMinutes,
+        effectiveReservationHoldMinutes:
+          session.reservationHoldMinutes ?? defaultHoldMinutes,
         occupiedSeats,
         remainingSeats: Math.max(0, session.capacity - occupiedSeats),
         capacityAlert: session.capacityAlert,
@@ -366,6 +389,34 @@ export function createSessionService(prisma: AppPrismaClient = getPrisma()) {
         updatedAt: session.updatedAt,
       };
     });
+  }
+
+  async function listSessionStaff(sessionId: string, viewer: SafeUser) {
+    const session = await prisma.session.findUnique({
+      where: { id: sessionId },
+      include: {
+        event: { select: { isArchived: true } },
+        staffAssignments: {
+          include: {
+            user: { select: SAFE_USER_SELECT },
+          },
+          orderBy: { assignedAt: 'asc' },
+        },
+      },
+    });
+
+    if (!session) {
+      throw new NotFoundError('Session not found');
+    }
+
+    if (viewer.role === UserRole.STAFF) {
+      const assigned = session.staffAssignments.some((a) => a.userId === viewer.id);
+      if (session.event.isArchived || !assigned) {
+        throw new ForbiddenError('You do not have access to this session');
+      }
+    }
+
+    return session.staffAssignments.map((a) => a.user);
   }
 
   async function assignStaff(
@@ -433,6 +484,7 @@ export function createSessionService(prisma: AppPrismaClient = getPrisma()) {
     listSessions,
     listEventSessions,
     getSessionById,
+    listSessionStaff,
     createSession,
     updateSession,
     deleteSession,

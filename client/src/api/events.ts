@@ -91,6 +91,11 @@ export async function getSessionById(sessionId: string): Promise<SessionDetail> 
   return data.session;
 }
 
+export async function listSessionStaff(sessionId: string): Promise<User[]> {
+  const data = await apiRequest<{ staff: User[] }>(`/sessions/${sessionId}/staff`);
+  return data.staff;
+}
+
 export async function createSession(
   eventId: string,
   input: CreateSessionInput

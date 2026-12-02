@@ -73,15 +73,16 @@ model Event {
 }
 
 model Session {
-  id              String   @id @default(uuid()) @db.Uuid
-  eventId         String   @db.Uuid
-  title           String
-  startTime       DateTime @db.Timestamptz(6)
-  durationMinutes Int
-  location        String
-  capacity        Int
-  createdAt       DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt       DateTime @updatedAt @db.Timestamptz(6)
+  id                     String   @id @default(uuid()) @db.Uuid
+  eventId                String   @db.Uuid
+  title                  String
+  startTime              DateTime @db.Timestamptz(6)
+  durationMinutes        Int
+  location               String
+  capacity               Int
+  reservationHoldMinutes Int?
+  createdAt              DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime @updatedAt @db.Timestamptz(6)
 
   event            Event                    @relation(fields: [eventId], references: [id], onDelete: Restrict)
   staffAssignments SessionStaffAssignment[]

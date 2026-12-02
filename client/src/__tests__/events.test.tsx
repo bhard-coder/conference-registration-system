@@ -54,6 +54,8 @@ describe('Phase 3 UI — EventsPage', () => {
     await waitFor(() => {
       expect(screen.getByText('Global Summit')).toBeInTheDocument();
     });
+    expect(screen.getByText(/15-06-2026 to 16-06-2026/)).toBeInTheDocument();
+    expect(screen.queryByText(/2026-06-15 to 2026-06-16/)).not.toBeInTheDocument();
 
     const newBtn = screen.getByRole('button', { name: 'New Event' });
     expect(newBtn).toBeInTheDocument();
@@ -192,6 +194,8 @@ describe('Phase 3 UI — EventsPage', () => {
     await waitFor(() => {
       expect(screen.getByText('Global Summit')).toBeInTheDocument();
     });
+    expect(screen.getByText(/15-06-2026 to 16-06-2026/)).toBeInTheDocument();
+    expect(screen.queryByText(/2026-06-15 to 2026-06-16/)).not.toBeInTheDocument();
 
     expect(screen.queryByRole('button', { name: 'New Event' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();

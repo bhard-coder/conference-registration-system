@@ -19,6 +19,18 @@ export interface ListUsersFilters {
   activeOnly?: boolean;
 }
 
+export interface AssignedSessionSummary {
+  id: string;
+  title: string;
+  startTime: Date;
+  eventId: string;
+  eventName: string;
+}
+
+export interface UserWithSessions extends SafeUser {
+  assignedSessions: AssignedSessionSummary[];
+}
+
 export function createUserService(prisma: AppPrismaClient = getPrisma()) {
   async function createStaffUser(input: CreateStaffUserInput): Promise<SafeUser> {
     if (input.role !== undefined && input.role !== UserRole.STAFF) {
@@ -63,15 +75,58 @@ export function createUserService(prisma: AppPrismaClient = getPrisma()) {
     }
   }
 
-  async function listUsers(filters: ListUsersFilters = {}): Promise<SafeUser[]> {
-    return prisma.user.findMany({
+  async function listUsers(filters: ListUsersFilters = {}): Promise<UserWithSessions[]> {
+    const rows = await prisma.user.findMany({
       where: {
         ...(filters.role !== undefined ? { role: filters.role } : {}),
         ...(filters.activeOnly === true ? { isActive: true } : {}),
       },
-      select: SAFE_USER_SELECT,
+      select: {
+        ...SAFE_USER_SELECT,
+        staffAssignments: {
+          where: {
+            session: {
+              event: {
+                isArchived: false,
+              },
+            },
+          },
+          orderBy: {
+            session: {
+              startTime: 'asc',
+            },
+          },
+          select: {
+            session: {
+              select: {
+                id: true,
+                title: true,
+                startTime: true,
+                eventId: true,
+                event: {
+                  select: {
+                    id: true,
+                    name: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
       orderBy: { createdAt: 'asc' },
     });
+
+    return rows.map(({ staffAssignments, ...user }) => ({
+      ...user,
+      assignedSessions: (staffAssignments ?? []).map((assignment) => ({
+        id: assignment.session.id,
+        title: assignment.session.title,
+        startTime: assignment.session.startTime,
+        eventId: assignment.session.eventId,
+        eventName: assignment.session.event.name,
+      })),
+    }));
   }
 
   async function deactivateUser(
@@ -123,9 +178,31 @@ export function createUserService(prisma: AppPrismaClient = getPrisma()) {
     });
   }
 
+  async function activateUser(targetUserId: string): Promise<SafeUser> {
+    const target = await prisma.user.findUnique({
+      where: { id: targetUserId },
+      select: SAFE_USER_SELECT,
+    });
+
+    if (!target) {
+      throw new NotFoundError('User not found');
+    }
+
+    if (target.isActive) {
+      return target;
+    }
+
+    return prisma.user.update({
+      where: { id: targetUserId },
+      data: { isActive: true },
+      select: SAFE_USER_SELECT,
+    });
+  }
+
   return {
     createStaffUser,
     listUsers,
     deactivateUser,
+    activateUser,
   };
 }

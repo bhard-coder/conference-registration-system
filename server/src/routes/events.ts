@@ -62,16 +62,17 @@ const createSessionBodySchema = z.object({
   durationMinutes: z.number().int().min(1).max(MAX_SESSION_DURATION_MINUTES),
   location: z.string().trim().min(1).max(200),
   capacity: z.number().int().min(1),
+  reservationHoldMinutes: z.number().int().min(1).max(10080).nullable().optional(),
 });
 
 export function createEventsRouter(
   prisma: AppPrismaClient = getPrisma(),
-  env: Pick<AppEnv, 'JWT_SECRET'> = getEnv()
+  env: Pick<AppEnv, 'JWT_SECRET'> & Partial<Pick<AppEnv, 'RESERVATION_HOLD_MINUTES'>> = getEnv()
 ) {
   const router = Router();
   const authenticate = createAuthenticateMiddleware(prisma, env.JWT_SECRET);
-  const eventService = createEventService(prisma);
-  const sessionService = createSessionService(prisma);
+  const eventService = createEventService(prisma, env.RESERVATION_HOLD_MINUTES);
+  const sessionService = createSessionService(prisma, env.RESERVATION_HOLD_MINUTES);
 
   router.use(authenticate);
 

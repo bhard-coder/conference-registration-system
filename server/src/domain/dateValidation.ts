@@ -75,6 +75,15 @@ export function isLocalMidnight(instant: Date, timezone: string): boolean {
   return parts.hour === '00' && parts.minute === '00' && parts.second === '00';
 }
 
+function toDisplayDate(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) {
+    return isoDate;
+  }
+  const [, year, month, day] = match;
+  return `${day}-${month}-${year}`;
+}
+
 export function assertSessionWithinEventDates(
   startTime: Date,
   durationMinutes: number,
@@ -104,7 +113,7 @@ export function assertSessionWithinEventDates(
 
   if (startLocal < eventStart || endLocal > eventEnd) {
     throw new BadRequestError(
-      `Session time (${startLocal} to ${endLocal} in ${event.timezone}) falls outside event dates (${eventStart} to ${eventEnd})`
+      `Session time (${toDisplayDate(startLocal)} to ${toDisplayDate(endLocal)} in ${event.timezone}) falls outside event dates (${toDisplayDate(eventStart)} to ${toDisplayDate(eventEnd)})`
     );
   }
 }

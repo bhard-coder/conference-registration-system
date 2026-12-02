@@ -178,6 +178,11 @@ describe('Phase 2.1 DB Integration — Staff Provisioning, Login, RBAC & Deactiv
       .set('Authorization', `Bearer ${staffToken}`);
     expect(staffDeactivateUser.status).toBe(403);
 
+    const staffActivateUser = await request(app)
+      .patch(`/api/users/${orgId}/activate`)
+      .set('Authorization', `Bearer ${staffToken}`);
+    expect(staffActivateUser.status).toBe(403);
+
     // 9. GET /api/users filters by role and activeOnly without leaking passwordHash
     const listStaff = await request(app)
       .get('/api/users?role=STAFF&activeOnly=true')
@@ -253,5 +258,35 @@ describe('Phase 2.1 DB Integration — Staff Provisioning, Login, RBAC & Deactiv
     expect(inactiveIncluded.body.users).toHaveLength(1);
     expect(inactiveIncluded.body.users[0].isActive).toBe(false);
     expect(inactiveIncluded.body.users[0].passwordHash).toBeUndefined();
+
+    // 14. Reactivate Staff -> activeOnly includes them and login + /api/auth/me succeed again
+    const reactivateStaff = await request(app)
+      .patch(`/api/users/${staffId}/activate`)
+      .set('Authorization', `Bearer ${orgToken}`);
+    expect(reactivateStaff.status).toBe(200);
+    expect(reactivateStaff.body.user.isActive).toBe(true);
+    expect(reactivateStaff.body.user.passwordHash).toBeUndefined();
+
+    const activeAfterReactivation = await request(app)
+      .get('/api/users?role=STAFF&activeOnly=true')
+      .set('Authorization', `Bearer ${orgToken}`);
+    expect(activeAfterReactivation.status).toBe(200);
+    expect(activeAfterReactivation.body.users).toHaveLength(1);
+    expect(activeAfterReactivation.body.users[0].id).toBe(staffId);
+
+    const reactivatedLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'staff.alpha@conference.local', password: 'StaffPassword123!' });
+    expect(reactivatedLogin.status).toBe(200);
+    const reactivatedMe = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${reactivatedLogin.body.token}`);
+    expect(reactivatedMe.status).toBe(200);
+
+    // Non-existent user activation returns 404
+    const missingActivate = await request(app)
+      .patch('/api/users/00000000-0000-0000-0000-000000000000/activate')
+      .set('Authorization', `Bearer ${orgToken}`);
+    expect(missingActivate.status).toBe(404);
   });
 });

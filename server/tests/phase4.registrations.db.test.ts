@@ -332,5 +332,63 @@ describe('Phase 4 DB Integration — Registrations, Concurrency, State Machine, 
       .set('Authorization', `Bearer ${orgToken}`);
     expect(orgSearchAlice.status).toBe(200);
     expect(orgSearchAlice.body.items).toHaveLength(1);
+
+    // Custom per-session reservation hold window (Organizer-only)
+    const staffHoldPatch = await request(app)
+      .patch(`/api/sessions/${assignedSessionId}`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({ reservationHoldMinutes: 10 });
+    expect(staffHoldPatch.status).toBe(403);
+
+    const invalidHoldPatch = await request(app)
+      .patch(`/api/sessions/${assignedSessionId}`)
+      .set('Authorization', `Bearer ${orgToken}`)
+      .send({ reservationHoldMinutes: 0 });
+    expect(invalidHoldPatch.status).toBe(400);
+
+    const setHoldRes = await request(app)
+      .patch(`/api/sessions/${assignedSessionId}`)
+      .set('Authorization', `Bearer ${orgToken}`)
+      .send({ reservationHoldMinutes: 5 });
+    expect(setHoldRes.status).toBe(200);
+    expect(setHoldRes.body.session.reservationHoldMinutes).toBe(5);
+    expect(setHoldRes.body.session.effectiveReservationHoldMinutes).toBe(5);
+
+    const customRegRes = await request(app)
+      .post(`/api/sessions/${assignedSessionId}/registrations`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        attendeeName: 'Custom Hold Guest',
+        attendeeEmail: 'custom.hold@example.com',
+      });
+    expect(customRegRes.status).toBe(201);
+    const customReservedAt = new Date(customRegRes.body.registration.reservedAt).getTime();
+    const customExpiresAt = new Date(customRegRes.body.registration.expiresAt).getTime();
+    expect(customExpiresAt - customReservedAt).toBe(5 * 60_000);
+
+    const clearHoldRes = await request(app)
+      .patch(`/api/sessions/${assignedSessionId}`)
+      .set('Authorization', `Bearer ${orgToken}`)
+      .send({ reservationHoldMinutes: null });
+    expect(clearHoldRes.status).toBe(200);
+    expect(clearHoldRes.body.session.reservationHoldMinutes).toBeNull();
+    expect(clearHoldRes.body.session.effectiveReservationHoldMinutes).toBe(30);
+
+    await request(app)
+      .post(`/api/registrations/${customRegRes.body.registration.id}/cancel`)
+      .set('Authorization', `Bearer ${orgToken}`)
+      .send({});
+
+    const defaultRegRes = await request(app)
+      .post(`/api/sessions/${assignedSessionId}/registrations`)
+      .set('Authorization', `Bearer ${orgToken}`)
+      .send({
+        attendeeName: 'Default Hold Guest',
+        attendeeEmail: 'default.hold@example.com',
+      });
+    expect(defaultRegRes.status).toBe(201);
+    const defaultReservedAt = new Date(defaultRegRes.body.registration.reservedAt).getTime();
+    const defaultExpiresAt = new Date(defaultRegRes.body.registration.expiresAt).getTime();
+    expect(defaultExpiresAt - defaultReservedAt).toBe(30 * 60_000);
   });
 });

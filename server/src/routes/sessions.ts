@@ -1,5 +1,6 @@
-import { Router } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { UserRole } from '@prisma/client';
+import multer from 'multer';
 import { z } from 'zod';
 import { getEnv, type AppEnv } from '../config/env.js';
 import { MAX_SESSION_DURATION_MINUTES } from '../domain/dateValidation.js';
@@ -7,8 +8,10 @@ import { getPrisma, type AppPrismaClient } from '../lib/prisma.js';
 import { createAuthenticateMiddleware } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateRequest } from '../middleware/validate.js';
+import { createCsvService } from '../services/csvService.js';
 import { createRegistrationService } from '../services/registrationService.js';
 import { createSessionService } from '../services/sessionService.js';
+import { BadRequestError } from '../utils/errors.js';
 
 const sessionIdParamSchema = z.object({
   id: z.string().uuid('Invalid session id'),
@@ -38,6 +41,7 @@ const updateSessionBodySchema = z
     durationMinutes: z.number().int().min(1).max(MAX_SESSION_DURATION_MINUTES).optional(),
     location: z.string().trim().min(1).max(200).optional(),
     capacity: z.number().int().min(1).optional(),
+    reservationHoldMinutes: z.number().int().min(1).max(10080).nullable().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'At least one field must be provided for update',
@@ -59,11 +63,30 @@ export function createSessionsRouter(
 ) {
   const router = Router();
   const authenticate = createAuthenticateMiddleware(prisma, env.JWT_SECRET);
-  const sessionService = createSessionService(prisma);
+  const sessionService = createSessionService(prisma, env.RESERVATION_HOLD_MINUTES);
   const registrationService = createRegistrationService(
     prisma,
     env.RESERVATION_HOLD_MINUTES
   );
+  const csvService = createCsvService(prisma, env.RESERVATION_HOLD_MINUTES);
+
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 2 * 1024 * 1024 },
+  });
+
+  const handleCsvUpload = (req: Request, res: Response, next: NextFunction) => {
+    upload.single('file')(req, res, (err: unknown) => {
+      if (err) {
+        return next(
+          new BadRequestError(
+            err instanceof Error ? err.message : 'Invalid CSV file upload'
+          )
+        );
+      }
+      return next();
+    });
+  };
 
   router.use(authenticate);
 
@@ -128,6 +151,20 @@ export function createSessionsRouter(
     }
   );
 
+  router.get(
+    '/:id/staff',
+    validateRequest({ params: sessionIdParamSchema }),
+    async (req, res, next) => {
+      try {
+        const { id } = req.params as z.infer<typeof sessionIdParamSchema>;
+        const staff = await sessionService.listSessionStaff(id, req.user!);
+        res.json({ staff });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
   router.post(
     '/:id/staff',
     requireRole(UserRole.ORGANIZER),
@@ -177,6 +214,51 @@ export function createSessionsRouter(
           req.user!
         );
         res.status(201).json({ registration });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  router.post(
+    '/:sessionId/registrations/import',
+    requireRole(UserRole.ORGANIZER),
+    validateRequest({ params: sessionRegParamSchema }),
+    handleCsvUpload,
+    async (req, res, next) => {
+      try {
+        if (!req.file) {
+          throw new BadRequestError('CSV file is required under field "file"');
+        }
+        const { sessionId } = req.params as z.infer<typeof sessionRegParamSchema>;
+        const result = await csvService.importSessionRegistrationsCsv(
+          sessionId,
+          req.file.buffer,
+          req.user!
+        );
+        res.json(result);
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  router.get(
+    '/:sessionId/registrations/export',
+    validateRequest({ params: sessionRegParamSchema }),
+    async (req, res, next) => {
+      try {
+        const { sessionId } = req.params as z.infer<typeof sessionRegParamSchema>;
+        const csv = await csvService.exportSessionRegistrationsCsv(
+          sessionId,
+          req.user!
+        );
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="session-${sessionId}-checkin-sheet.csv"`
+        );
+        res.send(csv);
       } catch (error) {
         next(error);
       }

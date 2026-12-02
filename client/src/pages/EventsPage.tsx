@@ -12,6 +12,7 @@ import { EmptyState, ErrorState, LoadingState } from '../components/States';
 import { TimezoneSelect, getDefaultTimezone } from '../components/TimezoneSelect';
 import { useAuth } from '../context/AuthContext';
 import type { CreateEventInput, EventItem } from '../types/domain';
+import { formatCalendarDate } from '../utils/dateFormat';
 
 function createEmptyForm(): CreateEventInput {
   return {
@@ -332,7 +333,8 @@ export function EventsPage() {
                     {ev.isArchived && <span className="archived-tag">Archived</span>}
                   </h2>
                   <p className="muted">
-                    {ev.venue} · {ev.startDate} to {ev.endDate} ({ev.timezone})
+                    {ev.venue} · {formatCalendarDate(ev.startDate)} to{' '}
+                    {formatCalendarDate(ev.endDate)} ({ev.timezone})
                   </p>
                   <p>{ev.description}</p>
                   <p className="muted">Sessions: {ev.sessionCount ?? 0}</p>

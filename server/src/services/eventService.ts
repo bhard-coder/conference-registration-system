@@ -1,4 +1,5 @@
 import { UserRole } from '@prisma/client';
+import { getEnv } from '../config/env.js';
 import {
   assertSessionWithinEventDates,
   assertValidEventDateRange,
@@ -75,7 +76,10 @@ function serializeEvent(
   };
 }
 
-export function createEventService(prisma: AppPrismaClient = getPrisma()) {
+export function createEventService(
+  prisma: AppPrismaClient = getPrisma(),
+  defaultHoldMinutes: number = getEnv().RESERVATION_HOLD_MINUTES
+) {
   async function listEvents(
     viewer: SafeUser,
     options: { includeArchived?: boolean; archivedOnly?: boolean } = {}
@@ -200,6 +204,9 @@ export function createEventService(prisma: AppPrismaClient = getPrisma()) {
           durationMinutes: session.durationMinutes,
           location: session.location,
           capacity: session.capacity,
+          reservationHoldMinutes: session.reservationHoldMinutes,
+          effectiveReservationHoldMinutes:
+            session.reservationHoldMinutes ?? defaultHoldMinutes,
           occupiedSeats,
           remainingSeats: Math.max(0, session.capacity - occupiedSeats),
           capacityAlert: session.capacityAlert,

@@ -12,6 +12,14 @@ export type ActorType = 'USER' | 'SYSTEM';
 
 export type CapacityAlertState = 'NONE' | 'ACTIVE' | 'DISMISSED';
 
+export interface AssignedSessionSummary {
+  id: string;
+  title: string;
+  startTime: string;
+  eventId: string;
+  eventName: string;
+}
+
 export interface User {
   id: string;
   email: string;
@@ -20,6 +28,7 @@ export interface User {
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
+  assignedSessions?: AssignedSessionSummary[];
 }
 
 export interface PaginationMeta {
@@ -37,6 +46,8 @@ export interface SessionItem {
   durationMinutes: number;
   location: string;
   capacity: number;
+  reservationHoldMinutes?: number | null;
+  effectiveReservationHoldMinutes?: number;
   occupiedSeats: number;
   remainingSeats: number;
   capacityAlert: {
@@ -100,6 +111,7 @@ export interface CreateSessionInput {
   durationMinutes: number;
   location: string;
   capacity: number;
+  reservationHoldMinutes?: number | null;
 }
 
 export type UpdateSessionInput = Partial<CreateSessionInput>;
@@ -150,4 +162,79 @@ export interface RegistrationHistoryEntry {
 export interface PaginatedRegistrations {
   items: RegistrationItem[];
   pagination: PaginationMeta;
+}
+
+export type CsvImportOutcome = 'created' | 'duplicate' | 'rejected';
+
+export interface CsvImportRowResult {
+  rowNumber: number;
+  name: string;
+  email: string;
+  outcome: CsvImportOutcome;
+  reason?: string;
+  registrationId?: string;
+}
+
+export interface CsvImportResult {
+  summary: {
+    totalRows: number;
+    createdCount: number;
+    duplicateCount: number;
+    rejectedCount: number;
+  };
+  rows: CsvImportRowResult[];
+}
+
+export interface CapacityAlertItem {
+  sessionId: string;
+  state: CapacityAlertState;
+  triggeredAt: string | null;
+  occupiedSeats: number;
+  session: {
+    id: string;
+    title: string;
+    startTime: string;
+    location: string;
+    capacity: number;
+    event: {
+      id: string;
+      name: string;
+      timezone: string;
+    };
+  };
+}
+
+export interface AlertsResponse {
+  activeCount: number;
+  alerts: CapacityAlertItem[];
+}
+
+export interface DashboardData {
+  timezone: string;
+  kpis: {
+    sessionsToday: number;
+    checkedInToday: number;
+    expiredThisWeek: number;
+    sessionsAtCapacity: number;
+  };
+  activeAlertCount: number;
+  byStatus: Record<RegistrationStatus, number>;
+  bySession: Array<{
+    sessionId: string;
+    title: string;
+    eventId: string;
+    eventName: string;
+    capacity: number;
+    reserved: number;
+    confirmed: number;
+    checkedIn: number;
+    cancelled: number;
+    expired: number;
+    occupied: number;
+    remaining: number;
+  }>;
+  checkInsLast14Days: Array<{
+    date: string;
+    count: number;
+  }>;
 }

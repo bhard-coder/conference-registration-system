@@ -4,7 +4,9 @@ import helmet from 'helmet';
 import { getEnv, type AppEnv } from './config/env.js';
 import { getPrisma, type AppPrismaClient } from './lib/prisma.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { createAlertsRouter } from './routes/alerts.js';
 import { createAuthRouter } from './routes/auth.js';
+import { createDashboardRouter } from './routes/dashboard.js';
 import { createEventsRouter } from './routes/events.js';
 import { createHealthRouter } from './routes/health.js';
 import { createRegistrationsRouter } from './routes/registrations.js';
@@ -32,6 +34,8 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api/events', createEventsRouter(prisma, env));
   app.use('/api/sessions', createSessionsRouter(prisma, env));
   app.use('/api/registrations', createRegistrationsRouter(prisma, env));
+  app.use('/api/alerts', createAlertsRouter(prisma, env));
+  app.use('/api/dashboard', createDashboardRouter(prisma, env));
 
   app.use((_req, _res, next) => {
     next(new NotFoundError('Endpoint not found'));
