@@ -1,35 +1,89 @@
+import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { EmptyState, LoadingState } from './components/States';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { EventDetailPage } from './pages/EventDetailPage';
+import { EventsPage } from './pages/EventsPage';
+import { LoginPage } from './pages/LoginPage';
 
 function PlaceholderView({ title }: { title: string }) {
   return (
     <EmptyState
       title={title}
-      description="Phase 1 foundation is ready. Feature views will be added incrementally in Phases 2–8."
+      description="This section will be implemented in the next phase."
     />
   );
 }
 
-function AppRoutes() {
-  const { isLoading } = useAuth();
+function ProtectedShell({ children }: { children: ReactNode }) {
+  const { user, isLoading } = useAuth();
 
   if (isLoading) {
     return <LoadingState message="Checking session..." />;
   }
 
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return <AppShell>{children}</AppShell>;
+}
+
+function AppRoutes() {
   return (
-    <AppShell>
-      <Routes>
-        <Route path="/" element={<PlaceholderView title="Dashboard" />} />
-        <Route path="/events" element={<PlaceholderView title="Events & Sessions" />} />
-        <Route path="/registrations" element={<PlaceholderView title="Registrations" />} />
-        <Route path="/alerts" element={<PlaceholderView title="Capacity Alerts" />} />
-        <Route path="/users" element={<PlaceholderView title="Staff Accounts" />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </AppShell>
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route
+        path="/"
+        element={
+          <ProtectedShell>
+            <PlaceholderView title="Dashboard" />
+          </ProtectedShell>
+        }
+      />
+      <Route
+        path="/events"
+        element={
+          <ProtectedShell>
+            <EventsPage />
+          </ProtectedShell>
+        }
+      />
+      <Route
+        path="/events/:id"
+        element={
+          <ProtectedShell>
+            <EventDetailPage />
+          </ProtectedShell>
+        }
+      />
+      <Route
+        path="/registrations"
+        element={
+          <ProtectedShell>
+            <PlaceholderView title="Registrations" />
+          </ProtectedShell>
+        }
+      />
+      <Route
+        path="/alerts"
+        element={
+          <ProtectedShell>
+            <PlaceholderView title="Capacity Alerts" />
+          </ProtectedShell>
+        }
+      />
+      <Route
+        path="/users"
+        element={
+          <ProtectedShell>
+            <PlaceholderView title="Staff Accounts" />
+          </ProtectedShell>
+        }
+      />
+      <Route path="*" element={<Navigate to="/events" replace />} />
+    </Routes>
   );
 }
 

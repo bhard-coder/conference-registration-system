@@ -5,7 +5,10 @@ import { getEnv, type AppEnv } from './config/env.js';
 import { getPrisma, type AppPrismaClient } from './lib/prisma.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { createAuthRouter } from './routes/auth.js';
+import { createEventsRouter } from './routes/events.js';
 import { createHealthRouter } from './routes/health.js';
+import { createSessionsRouter } from './routes/sessions.js';
+import { createUsersRouter } from './routes/users.js';
 import { NotFoundError } from './utils/errors.js';
 
 export interface CreateAppOptions {
@@ -24,6 +27,9 @@ export function createApp(options: CreateAppOptions = {}) {
 
   app.use('/api/health', createHealthRouter());
   app.use('/api/auth', createAuthRouter(prisma, env));
+  app.use('/api/users', createUsersRouter(prisma, env));
+  app.use('/api/events', createEventsRouter(prisma, env));
+  app.use('/api/sessions', createSessionsRouter(prisma, env));
 
   app.use((_req, _res, next) => {
     next(new NotFoundError('Endpoint not found'));

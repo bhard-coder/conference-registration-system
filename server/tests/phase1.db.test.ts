@@ -1,12 +1,18 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedInitialOrganizer } from '../prisma/seed.js';
-import { createPrismaClient } from '../src/lib/prisma.js';
+import type { AppPrismaClient } from '../src/lib/prisma.js';
+import { prepareIsolatedTestSchema } from './helpers/testDb.js';
 
-const prisma = createPrismaClient();
+let prisma: AppPrismaClient;
 
 describe('Phase 1 DB Integration — PostgreSQL Constraints, Trigger & Seed', () => {
+  beforeAll(async () => {
+    const setup = await prepareIsolatedTestSchema('phase1_db_test');
+    prisma = setup.prisma;
+  }, 30_000);
+
   afterAll(async () => {
-    await prisma.$disconnect();
+    await prisma?.$disconnect();
   });
 
   it('seeds the initial Organizer idempotently', async () => {

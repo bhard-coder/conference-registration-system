@@ -3,8 +3,10 @@ import { PrismaClient } from '@prisma/client';
 const IMMUTABLE_HISTORY_ERROR =
   'RegistrationHistory records are immutable and cannot be modified or deleted.';
 
-export function createPrismaClient() {
-  const base = new PrismaClient();
+export function createPrismaClient(datasourceUrl?: string) {
+  const base = new PrismaClient(
+    datasourceUrl ? { datasources: { db: { url: datasourceUrl } } } : undefined
+  );
 
   return base.$extends({
     query: {
