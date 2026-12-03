@@ -27,11 +27,11 @@ dependency approach is used hence the following :
 6.esting and deployment
 
 
-# estimate vs actual 
+# estimate vs actual
 i expected a crud(create,read,write,update,delete) initially, but some features required more efforts than i thought of. 
 
 1.project setup - expected simple config. but involve database,prisma and environment config.
-2.registratio management - epected standard crud only , instead required state transitions,duplicacy prevention and concurrency handling
+2.registration management- expectedstandard crud only , instead required state transitions,duplicacy prevention and concurrency handling
 3.session capacity - expecyed simple seat counting  , required transactions and database row locking.
 4.reservation expiry - expected as a basic scheduled task , it required reliable background processing and concurrency considerations.
 
