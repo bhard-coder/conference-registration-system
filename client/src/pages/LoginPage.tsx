@@ -23,7 +23,7 @@ export function LoginPage() {
     try {
       await login(email, password, role);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to sign in');
+      setError(err instanceof ApiError ? err.message : 'sign in failed');
     } finally {
       setSubmitting(false);
     }
