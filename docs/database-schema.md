@@ -6,17 +6,19 @@
  
 Table 1:  event
 
- Column_name	Data_type	Is nullable
-Id	             Uuid	
-Name	         text	
-Description	     text	
-Timezone	     text	
-Start,end dates	 date	
-Venue	         text	
-Isarchived	  boolean	     yes
-Archivedat	timestamp	
-Created at	timestamp	
-Updated at	timestamp	
+  |   Column_name |   	Data_type |   	Is nullable |
+   |-------------- |------------- |   ------------- |   
+ |   Id	             |    Uuid	 |    |   
+ |   Name	          |   text	 |    |   
+ |   Description	   |      text	 |   
+ |   Timezone	      |   text	 |    |   
+ |   Start,end dates	 date	 |    |   
+ |   Venue	         text	
+ |   hived	 |     boolean	     |    yes |   
+ |   vedat	timestamp	          |   
+ |   ed at	 |   tamp	 |   
+ |   ed at	 |   tamp	 |                  
+  |   ------- |   ------ |   -------- |   
 
 
 ---------------------------------------------------------------
