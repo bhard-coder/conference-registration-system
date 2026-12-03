@@ -38,24 +38,24 @@ Live application -  https://conference-registration-system-plum.vercel.app/
 
 Mark each honestly. Partial is fine — say what is partial.
 
-| Goal || Status      | Notes |
-|------||-------------|-------|
+| Goal || Status      |                  Notes                                      |
+|------||-------------|-------------------------------------------------------------|
 | 1    ||    Done     | Organizers can create and change staff account status       |
-| 2    ||    Done     |       |
-| 3    ||    Done     |       |
-| 4    ||    Done     | flexible time window added, reserved = 1 seat |
-| 5    ||    Done     |        |
-| 6    ||    Done     |        |
-| 7    ||   Partial   |        |
-| 8    ||    Done     |        |
-| 9    ||    Done     |        |
-| 10   ||    Done     |        |
+| 2    ||    Done     |                                                             |
+| 3    ||    Done     |                                                             |
+| 4    ||    Done     | flexible time window added, reserved = 1 seat               |
+| 5    ||    Done     |                                                             |
+| 6    ||    Done     |                                                             |
+| 7    ||   Partial   |                                                             |
+| 8    ||    Done     |                                                             |
+| 9    ||    Done     |                                                             |
+| 10   ||    Done     |                                                             |
 ---------------------------------------------------------------------------------------
-### time spent on the assignment
+### Time spent on the assignment
 
  i spent approximately 15 hours spent over 3 days.
 
- ## things i will do in next 12 hours are:
+ ## Things i will do in next 12 hours are:
 
  add a waiting list.
  add sponsor's section.

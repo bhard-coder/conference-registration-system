@@ -2,7 +2,7 @@
  
  Schema
  
- # tables 
+ # Tables 
  
 Table 1:  event
 
@@ -26,16 +26,18 @@ Updated at	timestamp
 
 Table2: Registration
 
-Column_name	           Data_type	 Is nullable
-Id	Uuid	
-Session id	            uuid	
-Attendee name,email	    text	
-Status	              User defined	
-Reserved ,expires at	Time stamp	
-Confirm check cancel	Timestamp	yes
-Expired at	           Time stamp	yes
-Created by id	           uuid	    Yes
-Created updated at	   Time stamp	
+|Column_name	      |     Data_type |	 Is nullable   |
+|---------------------|---------------|----------------|
+|Id	Uuid	          |               |               |
+|Session id	          | uuid	      |                 |
+|Attendee name,email  |    text	      |                      |
+|Status	              | User defined  |           |
+|Reserved ,expires at |Time stamp	|                  |
+|Confirm check cancel |Timestamp    |      yes |               |
+|Expired at	          | Time stamp	|     yes|               |
+|Created by id	      |     uuid	|              Yes|               |
+|Created updated at	  | Time stamp	|                  |
+|---------------------|-------------|------------------|
 
 
 -----------------------------------------------------------------

@@ -1,7 +1,7 @@
 
 ## some AI Usage Log
 
-# to chieve control over staff from menu bar :
+# To chieve control over staff from menu bar :
 prompt: "in the staff accounts section of organizer maintain name of sessions active/alloted for the staff also having control to assign/deassign from there."
 
 issue was resolved and now we can see all staff details at one place.
@@ -11,20 +11,20 @@ issue was resolved and now we can see all staff details at one place.
 
 staff account status can be changed by organizer now .
 
-## using consistent date format everywhere dd-mm-yyy
+## Using consistent date format everywhere dd-mm-yyy
 prompt - " change date formats to dd-mm-yyyy wherever dates used "
 
-# adding 3 tier tickets later reversed
+# Adding 3 tier tickets later reversed
 prompt " add 3 tickets for a session: 
 1. Re.100 for attending session.
 2. Re.200 attending session with raising query with guest speaker
 3. Re.300 includes food apart from above 2 "
 
-# waiting list feature - later reversed
+# Waiting list feature - later reversed
 prompt " if capacity for session is full , the attendee may be added to a waiting list , hence add waiting list feature "
 
 
-# deploying database 
+# Deploying database 
 prompt
 "Inspect my existing Prisma configuration and report:
 1. Which environment variables are used for PostgreSQL connections?
@@ -35,7 +35,7 @@ prompt
 
 Do not modify any files. Do not display actual database credentials."
 
-# deploying backend
+# Deploying backend
 prompt " Prepare the backend for deployment on Render based on the inspection report.
 
 Make only the following changes:
