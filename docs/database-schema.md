@@ -137,20 +137,22 @@ Applied steps count	    Int
 #One to many relationships
 
 
-Parent table	               Child table	                Parent column	Child foreign key
-Event	                    Session	                            Id	           eventide
-Registration	            RegistrationHistory	                Id	           registrationId
-Registration	            SessionWaitlistEntry	            Id	           promotedRegistrationId
-Session	                    Registration	                    Id	           sessionId
-Session	                    SessionCapacityAlert              	Id	           sessionId
-Session	                    SessionStaffAssignment	            Id	           sessionId
-Session	                    SessionWaitlistEntry	            Id	           sessionId
-User	                    Registration	                    Id	           createdById
-User	                    RegistrationHistory	                Id	           actorId
-User	                    SessionCapacityAlert              	Id	           dismissedById
-User	                    SessionStaffAssignment	            Id	           userId
-User	                    SessionStaffAssignment	            Id	           assignedById
-User	                    SessionWaitlistEntry	            id	           createdById
+Parent table	   |           Child table	    |           Parent column |hild foreign key |
+ |---------------- |--------------------------- |------------------------ |----------------- |
+Event	               |    Session	                            Id	    |      eventide | 
+Registration	        |   RegistrationHistory	          |     Id	      |    registrationId | 
+Registration	        |   SessionWaitlistEntry	        |  Id	      |    promotedRegistrationId | 
+Session	                 |  Registration	                 |  Id	      |    sessionId | 
+Session	                 |  SessionCapacityAlert             |	Id	       |   sessionId | 
+Session	                 |  SessionStaffAssignment	         |  Id	       |   sessionId | 
+Session	                 |  SessionWaitlistEntry	         |  Id	       |   sessionId | 
+User	                  | Registration	                 |  Id	        |  createdById | 
+User	                 |  RegistrationHistory	            |   Id	        |  actorId | 
+User	                |   SessionCapacityAlert             |	Id	        |  dismissedById | 
+User	                |   SessionStaffAssignment	        |   Id	       |   userId | 
+User	                |   SessionStaffAssignment	         |  Id	        |  assignedById | 
+User	                |   SessionWaitlistEntry	         | id	        |  createdById | 
+ | --------------------- | ------------------------------------ | ----------- | ----------- | 
 
 
 
