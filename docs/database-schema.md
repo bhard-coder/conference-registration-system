@@ -48,15 +48,17 @@ Table2: Registration
 
 
   Table 3 : registration history
-Column name	      type	    Is nullable
-Id	              uuid	
-Reg id	          Uuid	
-Entry type	     User def	
-From ,tostatus	 User defined	yes
-Note	            Text	    Yes
-Actor id	        Uuid	    yes
-Actor type	   User defined	
-Created at	    Timestamp	
+Column name	 |    type	 |  Is nullable |  
+ |  -------- |  -------- |  ------------ |  
+Id	           |  uuid	 |              |  
+Reg id	      |   Uuid	 |               |  
+Entry type	  |  User def	 |            |  
+From ,tostatus |  er defined |  yes      |  
+Note	       |    Text |   Yes        |  
+Actor id	   |    Uuid	   |  yes  |  
+Actor type |  User defined	 |           |  
+Created at	  |  timestamp   |           |  
+ |  --------- |  ------------- |  ------- |  
 
 
 -------------------------------------------------------------------
@@ -66,15 +68,17 @@ Created at	    Timestamp
 
 Table 4 : session
 
-Column name	       Data type	       Is nullable
-Event id ,id	    Uuid	
-title	             Text	
-Start time	       Time stamp	
-duration	            Int	
-location	            Text	
-capacity	          Integer	
-Created , updated	Timestamp	
-Hold time minutes	int	            yes
+Column name	      | ata type	      | s nullable   | 
+   | -----------   | ---------------   | ------------   | 
+Event id ,id	    | id	   |                           | 
+title	             | xt	   |                        | 
+Start time	       | me stamp	   |                       | 
+duration	        |   Int	       |                        | 
+location	         |  Text	    |                       | 
+capacity	         | integer       |                    | 
+Created , updated   | timestamp           |                    | 
+Hold time minutes	     | int       | yes                      | 
+   | ---------------------   | --------   |    --------------- |  
 
 
 
@@ -84,13 +88,14 @@ Hold time minutes	int	            yes
 
 Table 5: SessionCapacityAlert
 
-Col name	          Type	             Is nullable
-Id	                 Uuid	
-State	           User defined	
-Triggered,dismiss	Time	              yes
-Dismiss by id	     Uuid	              yes
-Updated at	          time	
-
+Col name	  |       Type	      |      Is nullable |
+ |---------- |-------------------- | ----------------   | 
+Id	             |   Uuid	   |                          | 
+State	           | er defined	       |                  | 
+Triggered,dismiss	Time	        |     yes              | 
+Dismiss by id	     | id	       |      yes                | 
+Updated at	        | time	   |                              | 
+   | -------------   | ---------   | -----------------------   |  
 
 -------------------------------------------------------------------
 
