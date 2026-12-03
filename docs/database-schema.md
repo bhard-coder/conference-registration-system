@@ -97,36 +97,45 @@ Updated at	          time
 
 
 Table 6: SessionStaffAssignment
-Col name	     Type	Is nullable
-Id	            Uuid	
-Sessionid	     Uuid	
-User id	        Uuid	
-Assigned byid  	uuid	
-Assigned at       Time	
+
+Col name	 |   Type	 |isullable |
+ |--------- |----------- |---------- |
+Id	            |uid	 | |
+Sessionid	     |uid	 | |
+User id	       |Uuid	 | |
+Assigned byid  |uuid	 | |
+Assigned at     | Time	 | |
+
+
+
 
 Table 7: User
-Col name	        Type	           Is nullable
-Id	                uuid	
-Email,name	        Text	
-passwordHash	    Text	
-Role	             User def	
-Isactive	        boolean	
-Created updated at	Time	
+Col name	   |    Type	 |         Is nullable|
+--------------|-------------|-------------------|
+Id	           |    uuid	 | |
+Email,name	    |   Text	 | |
+passwordHash	 |  Text	 | |
+Role	         |   User def	 | |
+Isactive	      | boolean	 | |
+Created updated at Time	 | |
+ |---------------- |----- |--- |
 
 
 ----------------------------------------------------------------------------
 
 Table8 : prisma migrations
 
-Col name	           Type      	Is nullable
-Id	                   36	
-Checksum	           64	
-Finished at	           Time        	yes
-Migration name      	Character	
-Logs	               Text	Yes
-Rolledback	           Time	yes
-Started at	           Time	
-Applied steps count	    Int	
+Col name	     |     Type      |Is nullable|
+|--------------|------------|---------------|
+Id	           |       36	|             |
+Checksum	      |    64	|            |
+Finished at	      |    Time     |  	yes|
+Migration name     |	Character|      |      
+Logs	           |   Text	Yes|              |
+Rolledback	      |    Time	yes|            |
+Started at	      |    Time	|                |
+Applied steps count	|   Int	|               |
+|---------------|-----------|---------------|
 
 
 -----------------------------------------------------------------------------------------------------------------
