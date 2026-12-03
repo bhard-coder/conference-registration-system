@@ -159,7 +159,8 @@ User	                    SessionWaitlistEntry	            id	           createdB
 #Many to many 
 
 Junctioned table	   |       Referenced table count	  |         Connected tables|
-Registration	          |          2	                  |            Session, User|
+ |--------------------- |--------------------------------- |------------------------ |
+Registration         |          2	                  |            Session, User|
 RegistrationHistory	         |       2	                   |       Registration, User|
 SessionCapacityAlert	   |         2	                    |          Session, User|
 SessionStaffAssignment      |      	 2	                 |            Session, User|
